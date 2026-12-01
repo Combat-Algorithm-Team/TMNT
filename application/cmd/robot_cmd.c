@@ -412,28 +412,26 @@ static void RemoteControlSet()
     // } else {
     //     SuperCap_flag_from_user = SUPER_USER_CLOSE; // 默认关闭超电
     // }
-    /*
-    if(WFLY_data[TEMP].state_SA == SWITCH_UP)
-    {    
-        // NUC_cmd.delay--;
-        // if(NUC_cmd.delay<=0)
-        // {
-        //     // NUC_offline();
-        //     NUC_cmd.delay=1000;
-        // }
-        // chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
+    if(WFLY_data[TEMP].state_SE != SWITCH_DOWN)
+    {
+        // 上位机相关模式使用正常姿态，不进入过洞流程。
+        holeState = HOLE_NORMAL;
+        gyro2HoleFlag = 0;
+        hole2GyroFlag = 0;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+        gimbal_cmd_send.roll = ROLL_UP;
+        chassis_cmd_send.wz = 0;
+        chassis_cmd_send.chassis_rotate_speed = 0;
+    }
+    if(WFLY_data[TEMP].state_SE == SWITCH_UP) // 比赛模式
+    {
         shoot_cmd_send.friction_mode = FRICTION_ON;
-        // else
-        // {
         chassis_cmd_send.control_type = NUC_CONTROL;
         chassis_cmd_send.vx = 1000.0f * NUC_cmd.vx; // 水平方向
         chassis_cmd_send.vy = 1000.0f * NUC_cmd.vy; // 竖直方向
-        // chassis_cmd_send.chassis_mode = NUC_cmd.rotate
-        // chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
-        // chassis_cmd_send.chassis_rotate_speed = 200;
         if(NUC_cmd.rotateMode == 0)
         {
-            chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;//CHASSIS_ROTATE;
+            chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
             chassis_cmd_send.chassis_rotate_speed = 0;
         }
         else
@@ -451,39 +449,35 @@ static void RemoteControlSet()
                 gimbal_cmd_send.control_type = NUC_CONTROL;
                 yaw_control = NUC_cmd.yaw ;
                 pitch_control = NUC_cmd.pitch ;
-                if(NUC_cmd.shoot==2&&shoot_cmd_send.friction_mode== FRICTION_ON) 
-                {
-                    shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
-                    shoot_wait = 100;
-                }
-                else
-                {
-                    shoot_cmd_send.load_mode = LOAD_STOP;
-                }
             }
             else
                 gimbal_cmd_send.control_type = NUC_NORMAL;
+            if(NUC_cmd.shoot == 2)
+            {
+                shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+                shoot_wait = 100;
+            }
+            else
+            {
+                shoot_cmd_send.load_mode = LOAD_STOP;
+                shoot_wait = 0;
+            }
         }
         if(shoot_wait>0) shoot_wait--;
         if(shoot_wait<=0) shoot_cmd_send.load_mode = LOAD_STOP;
         last_time_stamp = NUC_cmd.time_stamp;
         yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
-        pitch_control+=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
-        if(NUC_cmd.shoot == 0 && gimbal_fetch_data.gimbal_online)
-        {
-            gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
-            Search();
-            // yaw_control += -YAW_K * (float)WFLY_data[TEMP].rocker_l_ + 1  * 0.1;
-            // pitch_control += pitch_search_flag * 0.0015f + PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
-            // if(pitch_control > -0.15f)
-            //     pitch_search_flag=-1;
-            // if(pitch_control < -0.4f)
-            //     pitch_search_flag=1;
-        }
+        pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
+        // 比赛模式暂不启用搜索，保留无目标时的搜索逻辑。
+        // if(NUC_cmd.shoot == 0 && gimbal_fetch_data.gimbal_online)
+        // {
+        //     gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
+        //     Search();
+        // }
     }
-    */
-    if(WFLY_data[TEMP].state_SE == SWITCH_DOWN)
+    else if(WFLY_data[TEMP].state_SE == SWITCH_DOWN)
     {
+        shoot_wait = 0;
         switch(WFLY_data[TEMP].state_SG)
         {
             case SWITCH_DOWN:
@@ -578,69 +572,73 @@ static void RemoteControlSet()
         chassis_cmd_send.vy = -5.0f * (float)WFLY_data[TEMP].rocker_r1; // 竖直方向
         
     }
-    /*
-    if(WFLY_data[TEMP].state_SD == SWITCH_UP && !(WFLY_data[TEMP].state_SB == SWITCH_DOWN && WFLY_data[TEMP].state_SC == SWITCH_DOWN))
+    else if(WFLY_data[TEMP].state_SE == SWITCH_MIDDLE) // 上位机调试模式
     {
-        switch(WFLY_data[TEMP].state_SC)
+        switch(WFLY_data[TEMP].state_SA)
         {
-            case SWITCH_DOWN://未定义：默认状态保护
+            case SWITCH_MIDDLE: // 调试待机，不响应上位机控制指令
                 chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
                 shoot_cmd_send.friction_mode = FRICTION_OFF;
                 shoot_cmd_send.load_mode = LOAD_STOP;
+                shoot_wait = 0;
                 gimbal_cmd_send.control_type = NUC_NORMAL;
                 chassis_cmd_send.vx = 5.0f * (float)WFLY_data[TEMP].rocker_r_; // 水平方向
                 chassis_cmd_send.vy = -5.0f * (float)WFLY_data[TEMP].rocker_r1; // 竖直方向
                 yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
                 pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
                 break;
-            case SWITCH_MIDDLE://Guide
+            case SWITCH_UP: // 导航调试，云台由遥控器控制
                 shoot_cmd_send.friction_mode = FRICTION_OFF;
                 shoot_cmd_send.load_mode = LOAD_STOP;
+                shoot_wait = 0;
                 gimbal_cmd_send.control_type = NUC_NORMAL;
                 chassis_cmd_send.control_type = NUC_CONTROL;
                 chassis_cmd_send.vx = 1000.0f * NUC_cmd.vx; // 水平方向
                 chassis_cmd_send.vy = 1000.0f * NUC_cmd.vy; // 竖直方向
                 if(NUC_cmd.rotateMode == 0)
                 {
-                    chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;//CHASSIS_ROTATE;
+                    chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
                     chassis_cmd_send.chassis_rotate_speed = 0;
                 }
                 else
                 {
                     chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
                     chassis_cmd_send.chassis_rotate_speed = (int8_t)(NUC_cmd.rotateMode / 2U);
-
-                // chassis_cmd_send.chassis_mode = NUC_cmd.rotateMode;
                 }
                 if(NUC_cmd.terrain_state == TERRAIN_BUMP)
                     chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
-                yaw_control += -YAW_K * (float)WFLY_data[TEMP].rocker_l_;//+(float) NUC_cmd.odomYaw  * 0.001;
+                yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
                 pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
                 break;
-            case SWITCH_UP://Vision
+            case SWITCH_DOWN: // 视觉调试，底盘由遥控器控制
                 chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
-                // chassis_cmd_send.chassis_rotate_speed = 255;
-                switch(WFLY_data[TEMP].state_SB)
+                // SG：下关闭摩擦轮，中仅开摩擦轮，上允许视觉开火。
+                switch(WFLY_data[TEMP].state_SG)
                 {
                     case SWITCH_DOWN:
                         shoot_cmd_send.friction_mode = FRICTION_OFF;
                         shoot_cmd_send.load_mode = LOAD_STOP;
+                        shoot_wait = 0;
                         break;
                     case SWITCH_MIDDLE:
                         shoot_cmd_send.friction_mode = FRICTION_ON;
                         shoot_cmd_send.load_mode = LOAD_STOP;
+                        shoot_wait = 0;
                         break;
                     case SWITCH_UP:
                         shoot_cmd_send.friction_mode = FRICTION_ON;
                         if(NUC_cmd.time_stamp != last_time_stamp)
                         {
-                            if(NUC_cmd.shoot == 2) 
+                            if(NUC_cmd.shoot == 2)
                             {
                                 shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
                                 shoot_wait = 100;
                             }
                             else
+                            {
                                 shoot_cmd_send.load_mode = LOAD_STOP;
+                                shoot_wait = 0;
+                            }
                         }
                         break;
                     default:
@@ -673,7 +671,6 @@ static void RemoteControlSet()
                 break;
         }
     }
-    */
     if(gyro2HoleFlag > 0) gyro2HoleFlag --;
     if(hole2GyroFlag > 0) hole2GyroFlag --;
     rc_daemon_instance->temp_count--;
