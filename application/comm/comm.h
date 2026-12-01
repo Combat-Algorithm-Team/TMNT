@@ -129,11 +129,6 @@ typedef struct
 
 typedef struct
 {
-	uint32_t sentry_cmd;
-}sentry_cmd_t;
-
-typedef struct
-{
     uint16_t projectile_allowance_17mm_exchanged;
     uint8_t projectile_exchange_count;
     uint8_t hp_exchange_count;

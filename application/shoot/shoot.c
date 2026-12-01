@@ -251,7 +251,7 @@ static void BulletSpeedStabilizer()
     static float last_bullet_speed = 0.0f;
     static float current_target_fric_speed = 37000.0f;
 
-    float bullet_speed = referee_info.ShootData.bullet_speed;
+    float bullet_speed = referee_info.ShootData.initial_speed;
 
 
     target_fric_speed = current_target_fric_speed;

@@ -752,7 +752,7 @@ void RobotCMDTask()
     // 其他应用所需的控制数据在remotecontrolsetmode和mousekeysetmode中完成设置
     // chassis
     // memcpy(&chassis_cmd_send.chassis_power, &referee_data->PowerHeatData.chassis_power, sizeof(float));
-    memcpy(&chassis_cmd_send.power_buffer, &referee_data->PowerHeatData.chassis_power_buffer, sizeof(uint16_t));
+    memcpy(&chassis_cmd_send.power_buffer, &referee_data->PowerHeatData.buffer_energy, sizeof(uint16_t));
     memcpy(&chassis_cmd_send.level, &referee_data->GameRobotStatus.robot_level, sizeof(uint8_t));
     memcpy(&chassis_cmd_send.power_limit, &referee_data->GameRobotStatus.chassis_power_limit, sizeof(uint16_t));
     memcpy(&chassis_cmd_send.SuperCap_flag_from_user, &SuperCap_flag_from_user, sizeof(uint8_t));
@@ -762,7 +762,7 @@ void RobotCMDTask()
     memcpy(&shoot_cmd_send.shooter_heat_cooling_rate, &referee_data->GameRobotStatus.shooter_barrel_cooling_value, sizeof(uint16_t));
     memcpy(&shoot_cmd_send.shooter_referee_heat, &referee_data->PowerHeatData.shooter_17mm_barrel_heat, sizeof(uint16_t));
     memcpy(&shoot_cmd_send.shooter_cooling_limit, &referee_data->GameRobotStatus.shooter_barrel_heat_limit, sizeof(uint16_t));
-    memcpy(&shoot_cmd_send.bullet_speed, &referee_data->ShootData.bullet_speed, sizeof(float));
+    memcpy(&shoot_cmd_send.bullet_speed, &referee_data->ShootData.initial_speed, sizeof(float));
 
     // UI
     // memcpy(referee_data_for_ui, referee_data, sizeof(referee_info_t));

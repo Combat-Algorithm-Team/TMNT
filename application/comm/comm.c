@@ -50,7 +50,7 @@ static void CommRecieve(const uint8_t *buf)
     if (buf[0] == COMM_HEADER && Verify_CRC8_Check_Sum((uint8_t *)buf, COMM_UPDATA_SIZE))
     {
         memcpy(&comm_upload_data, buf, COMM_UPDATA_SIZE);
-        referee_info.ShootData.bullet_speed                         = comm_upload_data.bullet_speed;
+        referee_info.ShootData.initial_speed                        = comm_upload_data.bullet_speed;
         referee_info.GameRobotStatus.shooter_barrel_cooling_value   = comm_upload_data.shooter_heat_cooling_rate;
         referee_info.PowerHeatData.shooter_17mm_barrel_heat         = comm_upload_data.shooter_referee_heat;
         referee_info.GameRobotStatus.shooter_barrel_heat_limit      = comm_upload_data.shooter_cooling_limit;
@@ -62,11 +62,11 @@ static void CommRecieve(const uint8_t *buf)
                 referee_info.GameRobotStatus.robot_id       = referee_upload_A.Robot_ID;
                 referee_info.GameState.game_progress        = referee_upload_A.game_progress;
                 referee_info.GameState.stage_remain_time    = referee_upload_A.stage_remain_time;
-                referee_info.EventData.event_type           = referee_upload_A.event_data;
-                referee_info.GameRobotStatus.remain_HP      = referee_upload_A.current_hp;
-                referee_info.GameRobotStatus.max_HP         = referee_upload_A.maximum_hp;
+                referee_info.EventData.event_data           = referee_upload_A.event_data;
+                referee_info.GameRobotStatus.current_HP     = referee_upload_A.current_hp;
+                referee_info.GameRobotStatus.maximum_HP     = referee_upload_A.maximum_hp;
                 referee_info.RobotHurt.armor_id             = referee_upload_A.armor_id;
-                referee_info.RobotHurt.hurt_type            = referee_upload_A.hp_deduction_reason;
+                referee_info.RobotHurt.HP_deduction_reason  = referee_upload_A.hp_deduction_reason;
                 referee_info.SentryInfo.sentry_info_2       &= (uint16_t)~0x7001u;
                 referee_info.SentryInfo.sentry_info_2       |= (uint16_t)(referee_upload_A.disengaged_state & 0x01u);
                 referee_info.SentryInfo.sentry_info_2       |= (uint16_t)((referee_upload_A.current_state & 0x03u) << 12);
@@ -77,10 +77,10 @@ static void CommRecieve(const uint8_t *buf)
                 break;
             case 0x02:
                 memcpy(&referee_upload_B, comm_upload_data.referee_upload, REFEREE_UPLOAD_B);
-                referee_info.GroundRobotPosition.hero_x         = referee_upload_B.hero_x;
-                referee_info.GroundRobotPosition.hero_y         = referee_upload_B.hero_y;
-                referee_info.GroundRobotPosition.engineer_x     = referee_upload_B.engineer_x;
-                referee_info.GroundRobotPosition.engineer_y     = referee_upload_B.engineer_y;
+                referee_info.GroundRobotPosition.heavyengineer_x = referee_upload_B.hero_x;
+                referee_info.GroundRobotPosition.heavyengineer_y = referee_upload_B.hero_y;
+                referee_info.GroundRobotPosition.reserved_1      = referee_upload_B.engineer_x;
+                referee_info.GroundRobotPosition.reserved_2      = referee_upload_B.engineer_y;
                 referee_info.GroundRobotPosition.standard_3_x   = referee_upload_B.standard_3_x;
                 referee_info.GroundRobotPosition.standard_3_y   = referee_upload_B.standard_3_y;
                 referee_info.ProjectileAllowance.projectile_allowance_17mm = referee_upload_B.projectile_allowance_17mm;
@@ -90,10 +90,10 @@ static void CommRecieve(const uint8_t *buf)
                 referee_info.GroundRobotPosition.standard_4_x   = referee_upload_C.standard_4_x;
                 referee_info.GroundRobotPosition.standard_4_y   = referee_upload_C.standard_4_y;
                 referee_info.GameRobotHP.ally_1_robot_HP        = referee_upload_C.ally_1_robot_HP;
-                referee_info.GameRobotHP.ally_2_robot_HP        = referee_upload_C.ally_2_robot_HP;
+                referee_info.GameRobotHP.reserved               = referee_upload_C.ally_2_robot_HP;
                 referee_info.GameRobotHP.ally_3_robot_HP        = referee_upload_C.ally_3_robot_HP;
                 referee_info.GameRobotHP.ally_4_robot_HP        = referee_upload_C.ally_4_robot_HP;
-                referee_info.GameRobotHP.ally_outpost_HP        = referee_upload_C.ally_outpost_HP;
+                referee_info.GameRobotHP.outpost_R_HP           = referee_upload_C.ally_outpost_HP;
                 referee_info.GameRobotHP.ally_base_HP           = referee_upload_C.ally_base_HP;
                 break;
             default:
@@ -177,10 +177,10 @@ static void SentryRefereeSend()
     sentry_cmd |= ((uint32_t)(Sentry_Feedback.projectile_allowance_17mm_exchanged & 0x07FFu)) << 2;
     sentry_cmd |= ((uint32_t)(Sentry_Feedback.projectile_exchange_count & 0x0Fu)) << 13;
     sentry_cmd |= ((uint32_t)(Sentry_Feedback.hp_exchange_count & 0x0Fu)) << 17;
-	sentry_cmd |= ((uint32_t)(comm_cmd_data.sentry_status & 0x03)) << 21;
-	// if(Sentry_Energy_Confirm != 0) sentry_cmd |= (1u << 23);
+	sentry_cmd |= ((uint32_t)(comm_cmd_data.sentry_status & 0x07)) << 21;
+	// if(Sentry_Energy_Confirm != 0) sentry_cmd |= (1u << 24);
 
-    if(referee_info.GameRobotStatus.remain_HP == 0)
+    if(referee_info.GameRobotStatus.current_HP == 0)
     {
         if((comm_cmd_data.revive_suppression != 1U) && (Sentry_Feedback.free_revive_availible != 0))
         {
@@ -193,7 +193,7 @@ static void SentryRefereeSend()
         }
     }
     else if((Sentry_Feedback.disengage_state != 0U)
-         && (referee_info.GameRobotStatus.remain_HP < 250U)
+         && (referee_info.GameRobotStatus.current_HP < 250U)
          && (remaining_gold_coin > 800U)
          && (sentry_hp_exchange_cd_ticks == 0U)
          && (Sentry_Feedback.hp_exchange_count < 15U))
@@ -214,14 +214,14 @@ static void SentryRefereeSend()
     }
 
 	Sentry_Referee_Send.FrameHeader.SOF = REFEREE_SOF;
-	Sentry_Referee_Send.FrameHeader.DataLength = SENTRY_REFEREE_DATA_LEN;
-	Sentry_Referee_Send.FrameHeader.Seq = sentry_referee_seq;
+	Sentry_Referee_Send.FrameHeader.data_length = SENTRY_REFEREE_DATA_LEN;
+	Sentry_Referee_Send.FrameHeader.seq = sentry_referee_seq;
 	Append_CRC8_Check_Sum((uint8_t *)&Sentry_Referee_Send.FrameHeader, LEN_HEADER);
 
 	Sentry_Referee_Send.CmdID = ID_student_interactive;
 	Sentry_Referee_Send.datahead.data_cmd_id = SENTRY_REFEREE_CMD_ID;
-	Sentry_Referee_Send.datahead.sender_ID = sender_id;
-	Sentry_Referee_Send.datahead.receiver_ID = SENTRY_REFEREE_RECEIVER_ID;
+	Sentry_Referee_Send.datahead.sender_id = sender_id;
+	Sentry_Referee_Send.datahead.receiver_id = SENTRY_REFEREE_RECEIVER_ID;
 	Sentry_Referee_Send.data.sentry_cmd = sentry_cmd;
 
 	Append_CRC16_Check_Sum((uint8_t *)&Sentry_Referee_Send, sizeof(Sentry_Referee_Send));
@@ -307,11 +307,11 @@ void CommSend(void)
             referee_upload_A.Robot_ID = referee_info.referee_id.Robot_ID;
             referee_upload_A.game_progress = referee_info.GameState.game_progress;
             referee_upload_A.stage_remain_time = referee_info.GameState.stage_remain_time;
-            referee_upload_A.event_data = referee_info.EventData.event_type;
-            referee_upload_A.current_hp = referee_info.GameRobotStatus.remain_HP;
-            referee_upload_A.maximum_hp = referee_info.GameRobotStatus.max_HP;
+            referee_upload_A.event_data = referee_info.EventData.event_data;
+            referee_upload_A.current_hp = referee_info.GameRobotStatus.current_HP;
+            referee_upload_A.maximum_hp = referee_info.GameRobotStatus.maximum_HP;
             referee_upload_A.armor_id = referee_info.RobotHurt.armor_id;
-            referee_upload_A.hp_deduction_reason = referee_info.RobotHurt.hurt_type;
+            referee_upload_A.hp_deduction_reason = referee_info.RobotHurt.HP_deduction_reason;
             referee_upload_A.disengaged_state = (uint8_t)(referee_info.SentryInfo.sentry_info_2 & 0x01u);
             referee_upload_A.current_state = (uint8_t)((referee_info.SentryInfo.sentry_info_2 >> 12) & 0x03u);
             referee_upload_A.ally_power_rune_state = (uint8_t)((referee_info.SentryInfo.sentry_info_2 >> 14) & 0x01u);
@@ -323,10 +323,10 @@ void CommSend(void)
         case 1:
             memset(&referee_upload_B, 0, sizeof(referee_upload_B));
             referee_upload_B.cmdid = 0x02;
-            referee_upload_B.hero_x = referee_info.GroundRobotPosition.hero_x;
-            referee_upload_B.hero_y = referee_info.GroundRobotPosition.hero_y;
-            referee_upload_B.engineer_x = referee_info.GroundRobotPosition.engineer_x;
-            referee_upload_B.engineer_y = referee_info.GroundRobotPosition.engineer_y;
+            referee_upload_B.hero_x = referee_info.GroundRobotPosition.heavyengineer_x;
+            referee_upload_B.hero_y = referee_info.GroundRobotPosition.heavyengineer_y;
+            referee_upload_B.engineer_x = referee_info.GroundRobotPosition.reserved_1;
+            referee_upload_B.engineer_y = referee_info.GroundRobotPosition.reserved_2;
             referee_upload_B.standard_3_x = referee_info.GroundRobotPosition.standard_3_x;
             referee_upload_B.standard_3_y = referee_info.GroundRobotPosition.standard_3_y;
             referee_upload_B.projectile_allowance_17mm = referee_info.ProjectileAllowance.projectile_allowance_17mm;
@@ -339,10 +339,10 @@ void CommSend(void)
             referee_upload_C.standard_4_x = referee_info.GroundRobotPosition.standard_4_x;
             referee_upload_C.standard_4_y = referee_info.GroundRobotPosition.standard_4_y;
             referee_upload_C.ally_1_robot_HP = referee_info.GameRobotHP.ally_1_robot_HP;
-            referee_upload_C.ally_2_robot_HP = referee_info.GameRobotHP.ally_2_robot_HP;
+            referee_upload_C.ally_2_robot_HP = referee_info.GameRobotHP.reserved;
             referee_upload_C.ally_3_robot_HP = referee_info.GameRobotHP.ally_3_robot_HP;
             referee_upload_C.ally_4_robot_HP = referee_info.GameRobotHP.ally_4_robot_HP;
-            referee_upload_C.ally_outpost_HP = referee_info.GameRobotHP.ally_outpost_HP;
+            referee_upload_C.ally_outpost_HP = referee_info.GameRobotHP.outpost_R_HP;
             referee_upload_C.ally_base_HP = referee_info.GameRobotHP.ally_base_HP;
             memcpy(comm_upload_data.referee_upload, &referee_upload_C, REFEREE_UPLOAD_C);
             break;
