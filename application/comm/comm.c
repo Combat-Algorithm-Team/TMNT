@@ -22,9 +22,6 @@ static Shoot_Ctrl_Cmd_s shoot_cmd_monitor;         // 来自cmd的发射控制�
 
 comm_cmd_t comm_cmd_data = {};
 comm_upload_t comm_upload_data = {};
-static referee_upload_A_t referee_upload_A = {};
-static referee_upload_B_t referee_upload_B = {};
-static referee_upload_C_t referee_upload_C = {};
 static referee_cmd_t referee_cmd = {};
 sentry_referee_send_t Sentry_Referee_Send = {};
 static uint8_t Sentry_Energy_Confirm = 0;
@@ -50,51 +47,79 @@ static void CommRecieve(const uint8_t *buf)
     if (buf[0] == COMM_HEADER && Verify_CRC8_Check_Sum((uint8_t *)buf, COMM_UPDATA_SIZE))
     {
         memcpy(&comm_upload_data, buf, COMM_UPDATA_SIZE);
-        referee_info.ShootData.bullet_speed                         = comm_upload_data.bullet_speed;
+        referee_info.ShootData.initial_speed                        = comm_upload_data.bullet_speed;
         referee_info.GameRobotStatus.shooter_barrel_cooling_value   = comm_upload_data.shooter_heat_cooling_rate;
         referee_info.PowerHeatData.shooter_17mm_barrel_heat         = comm_upload_data.shooter_referee_heat;
         referee_info.GameRobotStatus.shooter_barrel_heat_limit      = comm_upload_data.shooter_cooling_limit;
-        switch (comm_upload_data.referee_upload[0])
+        uint16_t cmdid = (uint16_t)comm_upload_data.referee_upload[0]
+                       | ((uint16_t)comm_upload_data.referee_upload[1] << 8);
+        const uint8_t *data = comm_upload_data.referee_upload + LEN_CMDID;
+        switch (cmdid)
         {
-            case 0x01:
-                memcpy(&referee_upload_A, comm_upload_data.referee_upload, REFEREE_UPLOAD_A);
-                referee_info.referee_id.Robot_ID            = referee_upload_A.Robot_ID;
-                referee_info.GameRobotStatus.robot_id       = referee_upload_A.Robot_ID;
-                referee_info.GameState.game_progress        = referee_upload_A.game_progress;
-                referee_info.GameState.stage_remain_time    = referee_upload_A.stage_remain_time;
-                referee_info.EventData.event_type           = referee_upload_A.event_data;
-                referee_info.GameRobotStatus.remain_HP      = referee_upload_A.current_hp;
-                referee_info.GameRobotStatus.max_HP         = referee_upload_A.maximum_hp;
-                referee_info.RobotHurt.armor_id             = referee_upload_A.armor_id;
-                referee_info.RobotHurt.hurt_type            = referee_upload_A.hp_deduction_reason;
-                referee_info.SentryInfo.sentry_info_2       &= (uint16_t)~0x7001u;
-                referee_info.SentryInfo.sentry_info_2       |= (uint16_t)(referee_upload_A.disengaged_state & 0x01u);
-                referee_info.SentryInfo.sentry_info_2       |= (uint16_t)((referee_upload_A.current_state & 0x03u) << 12);
-                referee_info.SentryInfo.sentry_info_2       |= (uint16_t)((referee_upload_A.ally_power_rune_state & 0x01u) << 14);
-                referee_info.Rfid_Status.rfid_status        = referee_upload_A.rfid_status;
-                referee_info.GameRobotPos.x                 = referee_upload_A.init_sentry_position_x;
-                referee_info.GameRobotPos.y                 = referee_upload_A.init_sentry_position_y;
+            case ID_game_state:
+                memcpy(&referee_info.GameState, data, LEN_game_state);
                 break;
-            case 0x02:
-                memcpy(&referee_upload_B, comm_upload_data.referee_upload, REFEREE_UPLOAD_B);
-                referee_info.GroundRobotPosition.hero_x         = referee_upload_B.hero_x;
-                referee_info.GroundRobotPosition.hero_y         = referee_upload_B.hero_y;
-                referee_info.GroundRobotPosition.engineer_x     = referee_upload_B.engineer_x;
-                referee_info.GroundRobotPosition.engineer_y     = referee_upload_B.engineer_y;
-                referee_info.GroundRobotPosition.standard_3_x   = referee_upload_B.standard_3_x;
-                referee_info.GroundRobotPosition.standard_3_y   = referee_upload_B.standard_3_y;
-                referee_info.ProjectileAllowance.projectile_allowance_17mm = referee_upload_B.projectile_allowance_17mm;
+            case ID_game_result:
+                memcpy(&referee_info.GameResult, data, LEN_game_result);
                 break;
-            case 0x03:
-                memcpy(&referee_upload_C, comm_upload_data.referee_upload, REFEREE_UPLOAD_C);
-                referee_info.GroundRobotPosition.standard_4_x   = referee_upload_C.standard_4_x;
-                referee_info.GroundRobotPosition.standard_4_y   = referee_upload_C.standard_4_y;
-                referee_info.GameRobotHP.ally_1_robot_HP        = referee_upload_C.ally_1_robot_HP;
-                referee_info.GameRobotHP.ally_2_robot_HP        = referee_upload_C.ally_2_robot_HP;
-                referee_info.GameRobotHP.ally_3_robot_HP        = referee_upload_C.ally_3_robot_HP;
-                referee_info.GameRobotHP.ally_4_robot_HP        = referee_upload_C.ally_4_robot_HP;
-                referee_info.GameRobotHP.ally_outpost_HP        = referee_upload_C.ally_outpost_HP;
-                referee_info.GameRobotHP.ally_base_HP           = referee_upload_C.ally_base_HP;
+            case ID_game_robot_survivors:
+                memcpy(&referee_info.GameRobotHP, data, LEN_game_robot_HP);
+                break;
+            case ID_event_data:
+                memcpy(&referee_info.EventData, data, LEN_event_data);
+                break;
+            case ID_Referee_Warning:
+                memcpy(&referee_info.RefereeWarning, data, LEN_referee_warning_t);
+                break;
+            case ID_Dart_Info:
+                memcpy(&referee_info.DartInfo, data, LEN_dart_info_t);
+                break;
+            case ID_game_robot_state:
+                memcpy(&referee_info.GameRobotStatus, data, LEN_game_robot_state);
+                referee_info.referee_id.Robot_ID = referee_info.GameRobotStatus.robot_id;
+                break;
+            case ID_power_heat_data:
+                memcpy(&referee_info.PowerHeatData, data, LEN_power_heat_data);
+                break;
+            case ID_game_robot_pos:
+                memcpy(&referee_info.GameRobotPos, data, LEN_game_robot_pos);
+                break;
+            case ID_buff_musk:
+                memcpy(&referee_info.BuffMusk, data, LEN_buff_musk);
+                break;
+            case ID_robot_hurt:
+                memcpy(&referee_info.RobotHurt, data, LEN_robot_hurt);
+                break;
+            case ID_shoot_data:
+                memcpy(&referee_info.ShootData, data, LEN_shoot_data);
+                break;
+            case ID_projectile_allowance:
+                memcpy(&referee_info.ProjectileAllowance, data, LEN_projectile_allowance);
+                break;
+            case ID_Rfid_Status:
+                memcpy(&referee_info.Rfid_Status, data, LEN_rfid_status);
+                break;
+            case ID_Ground_Robot_Position:
+            {
+                referee_upload_ground_position_t position;
+                memcpy(&position, data, sizeof(position));
+                referee_info.GroundRobotPosition.heavyengineer_x = position.heavyengineer_x;
+                referee_info.GroundRobotPosition.heavyengineer_y = position.heavyengineer_y;
+                referee_info.GroundRobotPosition.reserved_1 = 0.0f;
+                referee_info.GroundRobotPosition.reserved_2 = 0.0f;
+                referee_info.GroundRobotPosition.standard_3_x = position.standard_3_x;
+                referee_info.GroundRobotPosition.standard_3_y = position.standard_3_y;
+                referee_info.GroundRobotPosition.standard_4_x = position.standard_4_x;
+                referee_info.GroundRobotPosition.standard_4_y = position.standard_4_y;
+                referee_info.GroundRobotPosition.reserved_3 = 0.0f;
+                referee_info.GroundRobotPosition.reserved_4 = 0.0f;
+                break;
+            }
+            case ID_Sentry_Info:
+                memcpy(&referee_info.SentryInfo, data, LEN_sentry_info);
+                break;
+            case ID_Map_Command:
+                memcpy(&referee_info.MapCommand, data, LEN_map_command);
                 break;
             default:
                 break;
@@ -117,6 +142,7 @@ void CommSend(void)
     comm_cmd_data.head = COMM_HEADER;
     comm_cmd_data.vx = chassis_cmd_monitor.vx;
     comm_cmd_data.vy = chassis_cmd_monitor.vy;
+    comm_cmd_data.wz = chassis_cmd_monitor.wz;
     comm_cmd_data.chassis_mode = chassis_cmd_monitor.chassis_mode;
     comm_cmd_data.chassis_rotate_speed = chassis_cmd_monitor.chassis_rotate_speed;
     comm_cmd_data.gimbal_mode = gimbal_cmd_monitor.gimbal_mode;
@@ -145,7 +171,7 @@ void CommSend(void)
     comm_cmd_data.revive_suppression = Navigation_Receive.bump_mode;
     memcpy(comm_cmd_data.referee_cmd, &referee_cmd, REFEREE_CMD_SIZE);
     Append_CRC8_Check_Sum((uint8_t *)&comm_cmd_data, COMM_CMD_SIZE);
-    CommSendDMA((const uint8_t *)&comm_cmd_data, COMM_CMD_SIZE);
+    CommSendDMA(&comm_cmd_data, COMM_CMD_SIZE);
 }
 #endif
 
@@ -176,10 +202,10 @@ static void SentryRefereeSend()
     sentry_cmd |= ((uint32_t)(Sentry_Feedback.projectile_allowance_17mm_exchanged & 0x07FFu)) << 2;
     sentry_cmd |= ((uint32_t)(Sentry_Feedback.projectile_exchange_count & 0x0Fu)) << 13;
     sentry_cmd |= ((uint32_t)(Sentry_Feedback.hp_exchange_count & 0x0Fu)) << 17;
-	sentry_cmd |= ((uint32_t)(comm_cmd_data.sentry_status & 0x03)) << 21;
-	// if(Sentry_Energy_Confirm != 0) sentry_cmd |= (1u << 23);
+	sentry_cmd |= ((uint32_t)(comm_cmd_data.sentry_status & 0x07)) << 21;
+	// if(Sentry_Energy_Confirm != 0) sentry_cmd |= (1u << 24);
 
-    if(referee_info.GameRobotStatus.remain_HP == 0)
+    if(referee_info.GameRobotStatus.current_HP == 0)
     {
         if((comm_cmd_data.revive_suppression != 1U) && (Sentry_Feedback.free_revive_availible != 0))
         {
@@ -192,7 +218,7 @@ static void SentryRefereeSend()
         }
     }
     else if((Sentry_Feedback.disengage_state != 0U)
-         && (referee_info.GameRobotStatus.remain_HP < 250U)
+         && (referee_info.GameRobotStatus.current_HP < 250U)
          && (remaining_gold_coin > 800U)
          && (sentry_hp_exchange_cd_ticks == 0U)
          && (Sentry_Feedback.hp_exchange_count < 15U))
@@ -213,14 +239,14 @@ static void SentryRefereeSend()
     }
 
 	Sentry_Referee_Send.FrameHeader.SOF = REFEREE_SOF;
-	Sentry_Referee_Send.FrameHeader.DataLength = SENTRY_REFEREE_DATA_LEN;
-	Sentry_Referee_Send.FrameHeader.Seq = sentry_referee_seq;
+	Sentry_Referee_Send.FrameHeader.data_length = SENTRY_REFEREE_DATA_LEN;
+	Sentry_Referee_Send.FrameHeader.seq = sentry_referee_seq;
 	Append_CRC8_Check_Sum((uint8_t *)&Sentry_Referee_Send.FrameHeader, LEN_HEADER);
 
 	Sentry_Referee_Send.CmdID = ID_student_interactive;
 	Sentry_Referee_Send.datahead.data_cmd_id = SENTRY_REFEREE_CMD_ID;
-	Sentry_Referee_Send.datahead.sender_ID = sender_id;
-	Sentry_Referee_Send.datahead.receiver_ID = SENTRY_REFEREE_RECEIVER_ID;
+	Sentry_Referee_Send.datahead.sender_id = sender_id;
+	Sentry_Referee_Send.datahead.receiver_id = SENTRY_REFEREE_RECEIVER_ID;
 	Sentry_Referee_Send.data.sentry_cmd = sentry_cmd;
 
 	Append_CRC16_Check_Sum((uint8_t *)&Sentry_Referee_Send, sizeof(Sentry_Referee_Send));
@@ -269,6 +295,26 @@ static void CommRecieve(const uint8_t *buf)
 uint8_t commSendCount = 0;
 void CommSend(void)
 {
+    static const uint16_t referee_upload_cmdids[] = {
+        ID_game_state,
+        ID_game_result,
+        ID_game_robot_survivors,
+        ID_event_data,
+        ID_Referee_Warning,
+        ID_Dart_Info,
+        ID_game_robot_state,
+        ID_power_heat_data,
+        ID_game_robot_pos,
+        ID_buff_musk,
+        ID_robot_hurt,
+        ID_shoot_data,
+        ID_projectile_allowance,
+        ID_Rfid_Status,
+        ID_Ground_Robot_Position,
+        ID_Sentry_Info,
+        ID_Map_Command,
+    };
+
     SentryRefereeDecode();
 
     if (++comm_send_divider < 5U)
@@ -295,62 +341,85 @@ void CommSend(void)
     comm_upload_data.cap_voltage = 0.0f;
     // comm_upload_data.debug_1 = speed_measure.real_wz;
     // comm_upload_data.debug_2 = big_yaw_motor->measure.vel;
-    if (commSendCount >= 3)
-        commSendCount = 0;
 
-    switch(commSendCount)
+    uint16_t cmdid = referee_upload_cmdids[commSendCount];
+    uint8_t *data = comm_upload_data.referee_upload + LEN_CMDID;
+    memset(comm_upload_data.referee_upload, 0, sizeof(comm_upload_data.referee_upload));
+    comm_upload_data.referee_upload[0] = (uint8_t)cmdid;
+    comm_upload_data.referee_upload[1] = (uint8_t)(cmdid >> 8);
+    switch (cmdid)
     {
-        case 0:
-            memset(&referee_upload_A, 0, sizeof(referee_upload_A));
-            referee_upload_A.cmdid = 0x01;
-            referee_upload_A.Robot_ID = referee_info.referee_id.Robot_ID;
-            referee_upload_A.game_progress = referee_info.GameState.game_progress;
-            referee_upload_A.stage_remain_time = referee_info.GameState.stage_remain_time;
-            referee_upload_A.event_data = referee_info.EventData.event_type;
-            referee_upload_A.current_hp = referee_info.GameRobotStatus.remain_HP;
-            referee_upload_A.maximum_hp = referee_info.GameRobotStatus.max_HP;
-            referee_upload_A.armor_id = referee_info.RobotHurt.armor_id;
-            referee_upload_A.hp_deduction_reason = referee_info.RobotHurt.hurt_type;
-            referee_upload_A.disengaged_state = (uint8_t)(referee_info.SentryInfo.sentry_info_2 & 0x01u);
-            referee_upload_A.current_state = (uint8_t)((referee_info.SentryInfo.sentry_info_2 >> 12) & 0x03u);
-            referee_upload_A.ally_power_rune_state = (uint8_t)((referee_info.SentryInfo.sentry_info_2 >> 14) & 0x01u);
-            referee_upload_A.rfid_status = referee_info.Rfid_Status.rfid_status;
-            referee_upload_A.init_sentry_position_x = referee_info.GameRobotPos.x;
-            referee_upload_A.init_sentry_position_y = referee_info.GameRobotPos.y;
-            memcpy(comm_upload_data.referee_upload, &referee_upload_A, REFEREE_UPLOAD_A);
+        case ID_game_state:
+            memcpy(data, &referee_info.GameState, LEN_game_state);
             break;
-        case 1:
-            memset(&referee_upload_B, 0, sizeof(referee_upload_B));
-            referee_upload_B.cmdid = 0x02;
-            referee_upload_B.hero_x = referee_info.GroundRobotPosition.hero_x;
-            referee_upload_B.hero_y = referee_info.GroundRobotPosition.hero_y;
-            referee_upload_B.engineer_x = referee_info.GroundRobotPosition.engineer_x;
-            referee_upload_B.engineer_y = referee_info.GroundRobotPosition.engineer_y;
-            referee_upload_B.standard_3_x = referee_info.GroundRobotPosition.standard_3_x;
-            referee_upload_B.standard_3_y = referee_info.GroundRobotPosition.standard_3_y;
-            referee_upload_B.projectile_allowance_17mm = referee_info.ProjectileAllowance.projectile_allowance_17mm;
-            memcpy(comm_upload_data.referee_upload, &referee_upload_B, REFEREE_UPLOAD_B);
+        case ID_game_result:
+            memcpy(data, &referee_info.GameResult, LEN_game_result);
             break;
-        case 2:
+        case ID_game_robot_survivors:
+            memcpy(data, &referee_info.GameRobotHP, LEN_game_robot_HP);
+            break;
+        case ID_event_data:
+            memcpy(data, &referee_info.EventData, LEN_event_data);
+            break;
+        case ID_Referee_Warning:
+            memcpy(data, &referee_info.RefereeWarning, LEN_referee_warning_t);
+            break;
+        case ID_Dart_Info:
+            memcpy(data, &referee_info.DartInfo, LEN_dart_info_t);
+            break;
+        case ID_game_robot_state:
+            memcpy(data, &referee_info.GameRobotStatus, LEN_game_robot_state);
+            break;
+        case ID_power_heat_data:
+            memcpy(data, &referee_info.PowerHeatData, LEN_power_heat_data);
+            break;
+        case ID_game_robot_pos:
+            memcpy(data, &referee_info.GameRobotPos, LEN_game_robot_pos);
+            break;
+        case ID_buff_musk:
+            memcpy(data, &referee_info.BuffMusk, LEN_buff_musk);
+            break;
+        case ID_robot_hurt:
+            memcpy(data, &referee_info.RobotHurt, LEN_robot_hurt);
+            break;
+        case ID_shoot_data:
+            memcpy(data, &referee_info.ShootData, LEN_shoot_data);
+            break;
+        case ID_projectile_allowance:
+            memcpy(data, &referee_info.ProjectileAllowance, LEN_projectile_allowance);
+            break;
+        case ID_Rfid_Status:
+            memcpy(data, &referee_info.Rfid_Status, LEN_rfid_status);
+            break;
+        case ID_Ground_Robot_Position:
+        {
+            referee_upload_ground_position_t position = {
+                .heavyengineer_x = referee_info.GroundRobotPosition.heavyengineer_x,
+                .heavyengineer_y = referee_info.GroundRobotPosition.heavyengineer_y,
+                .standard_3_x = referee_info.GroundRobotPosition.standard_3_x,
+                .standard_3_y = referee_info.GroundRobotPosition.standard_3_y,
+                .standard_4_x = referee_info.GroundRobotPosition.standard_4_x,
+                .standard_4_y = referee_info.GroundRobotPosition.standard_4_y,
+            };
+            memcpy(data, &position, sizeof(position));
+            break;
+        }
+        case ID_Sentry_Info:
+            memcpy(data, &referee_info.SentryInfo, LEN_sentry_info);
+            break;
+        case ID_Map_Command:
+            memcpy(data, &referee_info.MapCommand, LEN_map_command);
+            break;
         default:
-            memset(&referee_upload_C, 0, sizeof(referee_upload_C));
-            referee_upload_C.cmdid = 0x03;
-            referee_upload_C.standard_4_x = referee_info.GroundRobotPosition.standard_4_x;
-            referee_upload_C.standard_4_y = referee_info.GroundRobotPosition.standard_4_y;
-            referee_upload_C.ally_1_robot_HP = referee_info.GameRobotHP.ally_1_robot_HP;
-            referee_upload_C.ally_2_robot_HP = referee_info.GameRobotHP.ally_2_robot_HP;
-            referee_upload_C.ally_3_robot_HP = referee_info.GameRobotHP.ally_3_robot_HP;
-            referee_upload_C.ally_4_robot_HP = referee_info.GameRobotHP.ally_4_robot_HP;
-            referee_upload_C.ally_outpost_HP = referee_info.GameRobotHP.ally_outpost_HP;
-            referee_upload_C.ally_base_HP = referee_info.GameRobotHP.ally_base_HP;
-            memcpy(comm_upload_data.referee_upload, &referee_upload_C, REFEREE_UPLOAD_C);
             break;
     }
     Append_CRC8_Check_Sum((uint8_t *)&comm_upload_data, COMM_UPDATA_SIZE);
-    commSendCount++;
-    if (commSendCount >= 3)
-        commSendCount = 0;
-    CommSendDMA((const uint8_t *)&comm_upload_data, COMM_UPDATA_SIZE);
+    if (CommSendDMA((const uint8_t *)&comm_upload_data, COMM_UPDATA_SIZE))
+    {
+        commSendCount++;
+        if (commSendCount >= sizeof(referee_upload_cmdids) / sizeof(referee_upload_cmdids[0]))
+            commSendCount = 0;
+    }
 }
 #endif
 

@@ -180,7 +180,6 @@ static void DeterminRobotID()
 
 float yaw_control;   // 遥控器YAW自由度输入值
 float pitch_control; // 遥控器PITCH自由度输入值
-uint8_t check_count=0;
 static float pitch_search_up = 0.1f;
 static float pitch_search_down = -0.3f;
 /**
@@ -195,21 +194,19 @@ static void CalcOffsetAngle()
     static float angle;
     // static float gimbal_yaw_current_angle;                                                // 云台yaw轴当前角度
     // static float gimbal_yaw_set_angle;                                                    // 云台yaw轴目标角度
-    angle                               = gimbal_fetch_data.yaw_motor_single_round_angle - (BIG_YAW_CHASSIS_ALIGN_POS * RAD_2_DEGREE - 90.0f); // 从云台获取的当前yaw电机单圈角度
+    // 单圈角度含 +180° 偏移，先还原相对零位角度，再按大 Yaw 反装方向取反。
+    angle = -theta_format((float)gimbal_fetch_data.yaw_motor_single_round_angle
+                          - 180.0f - BIG_YAW_CHASSIS_ALIGN_POS * RAD_2_DEGREE);
     // gimbal_yaw_current_angle            = gimbal_fetch_data.gimbal_imu_data->output.INS_angle_deg[INS_YAW_ADDRESS_OFFSET];
     // gimbal_yaw_set_angle                = yaw_control;
     // chassis_cmd_send.gimbal_error_angle = gimbal_yaw_set_angle - gimbal_yaw_current_angle; // 云台误差角
 
+    angle -= 90.0f; // 保留云台到底盘平移映射的换轴偏移。
     if(angle < 0) angle += 360;
     chassis_cmd_send.offset_angle = angle;
     // if(gimbal_fetch_data.base_yaw_tilt->alpha > 0.07) angle -= gimbal_fetch_data.base_yaw_tilt->direction;
-    for(check_count = 0; check_count < 5; check_count++)//防止阻塞
-    {
-        if(angle <= 90 && angle >= -90) break;
-        if(angle > 90) angle -= 180;
-        if(angle < -90) angle += 180;
-    }
-    chassis_cmd_send.align_angle = angle;
+    // 抵消平移映射的换轴偏移，跟随误差按 360° 归一化。
+    chassis_cmd_send.align_angle = theta_format(chassis_cmd_send.offset_angle + 90.0f);
 }
 
 /**
@@ -229,8 +226,8 @@ static void PitchAngleLimit()
 
     pitch_angle = gimbal_fetch_data.gimbal_imu_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET];
     pitch_pos   = gimbal_fetch_data.pitch_motor_pos;
-    limit_max   = pitch_angle + pitch_pos - PITCH_UP_POS;
-    limit_min   = pitch_angle + pitch_pos - PITCH_DOWN_POS;
+    limit_max   = pitch_angle + (PITCH_UP_POS - pitch_pos);
+    limit_min   = pitch_angle + (PITCH_DOWN_POS - pitch_pos);
 
     if (pitch_control > limit_max)
         pitch_control = limit_max;
@@ -368,6 +365,20 @@ static void EmergencyHandler()
     memset(rc_mode + 1, 0, sizeof(uint8_t) * 4);
     LOGERROR("[CMD] emergency stop!");
 }
+
+int8_t DialLimit(int16_t dial)
+{
+    const int16_t dial_limit = 671;
+
+    if (dial < -dial_limit) {
+        dial = -dial_limit;
+    } else if (dial > dial_limit) {
+        dial = dial_limit;
+    }
+
+    return (int8_t)((int32_t)dial * (dial < 0 ? -INT8_MIN : INT8_MAX) / dial_limit);
+}
+
 float speed_k=1;
 float32_t nuc_yaw=-0.08;//0.003;
 float32_t nuc_pitch=0.3;
@@ -381,6 +392,11 @@ extern INS_Instance *INS;
 int16_t yaw_test_count = 1000, yaw_test_state = 1, yaw_test_range = 10;
 int16_t pitch_test_count = 1000,pitch_test_state = 1;
 float pitch_test_range = 0.05;
+uint16_t gyro2HoleFlag = 0;
+uint16_t hole2GyroFlag = 0;
+gimbal_mode_e lastGimbalMode = GIMBAL_ZERO_FORCE;
+hole_state_e holeState = HOLE_NORMAL;
+
 /**
  * @brief 控制输入为遥控器(调试时)的模式和控制量设置
  *
@@ -388,8 +404,7 @@ float pitch_test_range = 0.05;
 static void RemoteControlSet()
 {
     shoot_cmd_send.shoot_mode   = SHOOT_ON; // 发射机构常开
-    gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
-    shoot_cmd_send.shoot_rate   = 16.0f;   // 射频默认30Hz
+    shoot_cmd_send.shoot_rate   = 20.0f;   // 射频默认30Hz
     chassis_cmd_send.control_type = NUC_NORMAL;
 
     // if (rc_data[TEMP].rc.dial > 400) {
@@ -397,42 +412,33 @@ static void RemoteControlSet()
     // } else {
     //     SuperCap_flag_from_user = SUPER_USER_CLOSE; // 默认关闭超电
     // }
-
-    // 使用相对角度控制
-    //memcpy(&rec_yaw, vision_recv_data, sizeof(float));
-    //memcpy(&rec_pitch, vision_recv_data + 4, sizeof(float));
-
-    
-
-    //修改部分
-    // if(rc_data[TEMP].rc.switch_left == RC_SW_DOWN&&rc_data[TEMP].rc.switch_right == RC_SW_MID) chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
-    if(WFLY_data[TEMP].state_SB == SWITCH_DOWN && WFLY_data[TEMP].state_SC == SWITCH_DOWN && WFLY_data[TEMP].state_SD == SWITCH_UP)
-    {    
-        // NUC_cmd.delay--;
-        // if(NUC_cmd.delay<=0)
-        // {
-        //     // NUC_offline();
-        //     NUC_cmd.delay=1000;
-        // }
-        // chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
+    if(WFLY_data[TEMP].state_SE != SWITCH_DOWN)
+    {
+        // 上位机相关模式使用正常姿态，不进入过洞流程。
+        holeState = HOLE_NORMAL;
+        gyro2HoleFlag = 0;
+        hole2GyroFlag = 0;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+        gimbal_cmd_send.roll = ROLL_UP;
+        chassis_cmd_send.wz = 0;
+        chassis_cmd_send.chassis_rotate_speed = 0;
+    }
+    if(WFLY_data[TEMP].state_SE == SWITCH_UP) // 比赛模式
+    {
         shoot_cmd_send.friction_mode = FRICTION_ON;
-        // else
-        // {
         chassis_cmd_send.control_type = NUC_CONTROL;
         chassis_cmd_send.vx = 1000.0f * NUC_cmd.vx; // 水平方向
         chassis_cmd_send.vy = 1000.0f * NUC_cmd.vy; // 竖直方向
-        // chassis_cmd_send.chassis_mode = NUC_cmd.rotate
-        // chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
-        // chassis_cmd_send.chassis_rotate_speed = 200;
         if(NUC_cmd.rotateMode == 0)
         {
-            chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;//CHASSIS_ROTATE;
+            chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
             chassis_cmd_send.chassis_rotate_speed = 0;
         }
         else
         {
             chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
-            chassis_cmd_send.chassis_rotate_speed = NUC_cmd.rotateMode;
+            // 上位机仍发送 0~255，减半后配合底盘的双倍倍率。
+            chassis_cmd_send.chassis_rotate_speed = (int8_t)(NUC_cmd.rotateMode / 2U);
         }
         if(NUC_cmd.terrain_state == TERRAIN_BUMP)
             chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
@@ -443,41 +449,36 @@ static void RemoteControlSet()
                 gimbal_cmd_send.control_type = NUC_CONTROL;
                 yaw_control = NUC_cmd.yaw ;
                 pitch_control = NUC_cmd.pitch ;
-                if(NUC_cmd.shoot==2&&shoot_cmd_send.friction_mode== FRICTION_ON) 
-                {
-                    shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
-                    shoot_wait = 100;
-                }
-                else
-                {
-                    shoot_cmd_send.load_mode = LOAD_STOP;
-                }
             }
             else
                 gimbal_cmd_send.control_type = NUC_NORMAL;
+            if(NUC_cmd.shoot == 2)
+            {
+                shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+                shoot_wait = 100;
+            }
+            else
+            {
+                shoot_cmd_send.load_mode = LOAD_STOP;
+                shoot_wait = 0;
+            }
         }
         if(shoot_wait>0) shoot_wait--;
         if(shoot_wait<=0) shoot_cmd_send.load_mode = LOAD_STOP;
         last_time_stamp = NUC_cmd.time_stamp;
         yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
-        pitch_control+=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
-        if(NUC_cmd.shoot == 0 && gimbal_fetch_data.gimbal_online)
-        {
-            gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
-            Search();
-            // yaw_control += -YAW_K * (float)WFLY_data[TEMP].rocker_l_ + 1  * 0.1;
-            // pitch_control += pitch_search_flag * 0.0015f + PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
-            // if(pitch_control > -0.15f)
-            //     pitch_search_flag=-1;
-            // if(pitch_control < -0.4f)
-            //     pitch_search_flag=1;
-        }
+        pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
+        // 比赛模式暂不启用搜索，保留无目标时的搜索逻辑。
+        // if(NUC_cmd.shoot == 0 && gimbal_fetch_data.gimbal_online)
+        // {
+        //     gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
+        //     Search();
+        // }
     }
-
-
-    if(WFLY_data[TEMP].state_SD == SWITCH_DOWN)
+    else if(WFLY_data[TEMP].state_SE == SWITCH_DOWN)
     {
-        switch(WFLY_data[TEMP].state_SB)
+        shoot_wait = 0;
+        switch(WFLY_data[TEMP].state_SG)
         {
             case SWITCH_DOWN:
                 shoot_cmd_send.friction_mode = FRICTION_OFF;
@@ -485,26 +486,83 @@ static void RemoteControlSet()
                 break;
             case SWITCH_MIDDLE:
                 shoot_cmd_send.friction_mode = FRICTION_ON;
-                shoot_cmd_send.load_mode = LOAD_STOP;
+                if(WFLY_data[TEMP].state_SH == SWITCH_UP)  shoot_cmd_send.load_mode = LOAD_1_BULLET;
+                else shoot_cmd_send.load_mode = LOAD_STOP;
                 break;
             case SWITCH_UP:
                 shoot_cmd_send.friction_mode = FRICTION_ON;
-                shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+                if(WFLY_data[TEMP].state_SH == SWITCH_UP)  shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+                else shoot_cmd_send.load_mode = LOAD_STOP;
                 break;
             default:
                 break;
         }
-        switch(WFLY_data[TEMP].state_SC)
+        if(gyro2HoleFlag == 0 && hole2GyroFlag == 0)
         {
-            case SWITCH_DOWN:
-                chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+            if(WFLY_data[TEMP].state_SB == SWITCH_MIDDLE && lastGimbalMode == GIMBAL_GYRO_MODE)
+            {
+                gyro2HoleFlag = 1000;
+                holeState = HOLE_GYRO2HOLE_PRE;
+            }
+            if(WFLY_data[TEMP].state_SB == SWITCH_DOWN && lastGimbalMode == GIMBAL_HOLE)
+            {
+                hole2GyroFlag = 1000;
+                holeState = HOLE_HOLE2GYRO_PRE;
+            }
+        }
+        if(holeState == HOLE_GYRO2HOLE_PRE && comm_upload_data.HOLE_OK)
+        {
+            holeState = HOLE_ENABLE;
+        }
+        if(holeState == HOLE_HOLE2GYRO_PRE && gimbal_fetch_data.roll_ok)
+        {
+            holeState = HOLE_NORMAL;
+            yaw_control = gimbal_fetch_data.gimbal_imu_data->output.INS_angle_deg[INS_YAW_ADDRESS_OFFSET];
+        }
+        switch(holeState)
+        {
+            case HOLE_NORMAL:
+                gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;//调参临时调整
+                switch(WFLY_data[TEMP].state_SD)
+                {
+                    case SWITCH_DOWN:
+                        chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+                        break;
+                    case SWITCH_MIDDLE:
+                        chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+                        break;
+                    case SWITCH_UP:
+                        chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
+                        chassis_cmd_send.chassis_rotate_speed = DialLimit(WFLY_data[TEMP].dial_rf);
+                        break;
+                    default:
+                        break;
+                }
+                yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
+                pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
+                gimbal_cmd_send.roll = ROLL_UP;
                 break;
-            case SWITCH_MIDDLE:
-                chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;//todo
+            case HOLE_GYRO2HOLE_PRE:
+                gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+                chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+                yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
+                pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
+                gimbal_cmd_send.roll = ROLL_UP;
                 break;
-            case SWITCH_UP:
-                chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
-                chassis_cmd_send.chassis_rotate_speed = 255;
+            case HOLE_ENABLE:
+                gimbal_cmd_send.gimbal_mode = GIMBAL_HOLE;
+                chassis_cmd_send.chassis_mode = CHASSIS_HOLE;
+                chassis_cmd_send.wz = 0.005f * (float)WFLY_data[TEMP].rocker_l_;
+                if(WFLY_data[TEMP].state_SB == SWITCH_UP)
+                    gimbal_cmd_send.roll = ROLL_UP_LIMIT - ((float)WFLY_data[TEMP].dial_lf + 671.0f) / 1342.0f * (ROLL_UP_LIMIT - ROLL_DOEN_LIMIT);
+                else
+                    gimbal_cmd_send.roll = ROLL_DOWN;
+                break;
+            case HOLE_HOLE2GYRO_PRE:
+                gimbal_cmd_send.gimbal_mode = GIMBAL_HOLE;
+                chassis_cmd_send.chassis_mode = CHASSIS_HOLE;
+                chassis_cmd_send.wz = 0.005f * (float)WFLY_data[TEMP].rocker_l_;
+                gimbal_cmd_send.roll = ROLL_UP;
                 break;
             default:
                 break;
@@ -512,71 +570,75 @@ static void RemoteControlSet()
         gimbal_cmd_send.control_type = NUC_NORMAL;
         chassis_cmd_send.vx = 5.0f * (float)WFLY_data[TEMP].rocker_r_; // 水平方向
         chassis_cmd_send.vy = -5.0f * (float)WFLY_data[TEMP].rocker_r1; // 竖直方向
-        yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
-        pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
+        
     }
-    if(WFLY_data[TEMP].state_SD == SWITCH_UP && !(WFLY_data[TEMP].state_SB == SWITCH_DOWN && WFLY_data[TEMP].state_SC == SWITCH_DOWN))
+    else if(WFLY_data[TEMP].state_SE == SWITCH_MIDDLE) // 上位机调试模式
     {
-        switch(WFLY_data[TEMP].state_SC)
+        switch(WFLY_data[TEMP].state_SA)
         {
-            case SWITCH_DOWN://未定义：默认状态保护
+            case SWITCH_MIDDLE: // 调试待机，不响应上位机控制指令
                 chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
                 shoot_cmd_send.friction_mode = FRICTION_OFF;
                 shoot_cmd_send.load_mode = LOAD_STOP;
+                shoot_wait = 0;
                 gimbal_cmd_send.control_type = NUC_NORMAL;
                 chassis_cmd_send.vx = 5.0f * (float)WFLY_data[TEMP].rocker_r_; // 水平方向
                 chassis_cmd_send.vy = -5.0f * (float)WFLY_data[TEMP].rocker_r1; // 竖直方向
                 yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
                 pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
                 break;
-            case SWITCH_MIDDLE://Guide
+            case SWITCH_UP: // 导航调试，云台由遥控器控制
                 shoot_cmd_send.friction_mode = FRICTION_OFF;
                 shoot_cmd_send.load_mode = LOAD_STOP;
+                shoot_wait = 0;
                 gimbal_cmd_send.control_type = NUC_NORMAL;
                 chassis_cmd_send.control_type = NUC_CONTROL;
                 chassis_cmd_send.vx = 1000.0f * NUC_cmd.vx; // 水平方向
                 chassis_cmd_send.vy = 1000.0f * NUC_cmd.vy; // 竖直方向
                 if(NUC_cmd.rotateMode == 0)
                 {
-                    chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;//CHASSIS_ROTATE;
+                    chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
                     chassis_cmd_send.chassis_rotate_speed = 0;
                 }
                 else
                 {
                     chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
-                    chassis_cmd_send.chassis_rotate_speed = NUC_cmd.rotateMode;
-
-                // chassis_cmd_send.chassis_mode = NUC_cmd.rotateMode;
+                    chassis_cmd_send.chassis_rotate_speed = (int8_t)(NUC_cmd.rotateMode / 2U);
                 }
                 if(NUC_cmd.terrain_state == TERRAIN_BUMP)
                     chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
-                yaw_control += -YAW_K * (float)WFLY_data[TEMP].rocker_l_;//+(float) NUC_cmd.odomYaw  * 0.001;
+                yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
                 pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
                 break;
-            case SWITCH_UP://Vision
+            case SWITCH_DOWN: // 视觉调试，底盘由遥控器控制
                 chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
-                // chassis_cmd_send.chassis_rotate_speed = 255;
-                switch(WFLY_data[TEMP].state_SB)
+                // SG：下关闭摩擦轮，中仅开摩擦轮，上允许视觉开火。
+                switch(WFLY_data[TEMP].state_SG)
                 {
                     case SWITCH_DOWN:
                         shoot_cmd_send.friction_mode = FRICTION_OFF;
                         shoot_cmd_send.load_mode = LOAD_STOP;
+                        shoot_wait = 0;
                         break;
                     case SWITCH_MIDDLE:
                         shoot_cmd_send.friction_mode = FRICTION_ON;
                         shoot_cmd_send.load_mode = LOAD_STOP;
+                        shoot_wait = 0;
                         break;
                     case SWITCH_UP:
                         shoot_cmd_send.friction_mode = FRICTION_ON;
                         if(NUC_cmd.time_stamp != last_time_stamp)
                         {
-                            if(NUC_cmd.shoot == 2) 
+                            if(NUC_cmd.shoot == 2)
                             {
                                 shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
                                 shoot_wait = 100;
                             }
                             else
+                            {
                                 shoot_cmd_send.load_mode = LOAD_STOP;
+                                shoot_wait = 0;
+                            }
                         }
                         break;
                     default:
@@ -609,6 +671,8 @@ static void RemoteControlSet()
                 break;
         }
     }
+    if(gyro2HoleFlag > 0) gyro2HoleFlag --;
+    if(hole2GyroFlag > 0) hole2GyroFlag --;
     rc_daemon_instance->temp_count--;
     if(rc_daemon_instance->temp_count<=0)
     {
@@ -618,7 +682,7 @@ static void RemoteControlSet()
     PitchAngleLimit(); // PITCH限位
     // 云台参数
     YawControlProcess();
-    HeatControl();
+    // HeatControl();
     // if(yaw_control > 100) yaw_control = 100;
     // if(yaw_control < -100) yaw_control = -100;
     // yaw_test_count--;
@@ -637,8 +701,6 @@ static void RemoteControlSet()
     // }
     gimbal_cmd_send.yaw   = yaw_control;
     gimbal_cmd_send.pitch = pitch_control;
-
-
 }
 
 ramp_t fb_ramp;
@@ -660,7 +722,7 @@ void RobotCMDTask()
 #ifdef GIMBAL_BOARD
     GetSearchRange();
     // 根据遥控器SA判断是否急停
-    if (WFLY_data[TEMP].state_SA == SWITCH_DOWN) {
+    if (WFLY_data[TEMP].state_SF == SWITCH_DOWN) {
         EmergencyHandler(); // 调试/疯车时急停
     } else {
         RemoteControlSet();
@@ -676,6 +738,7 @@ void RobotCMDTask()
         chassis_cmd_send.chassis_mode           = comm_cmd_data.chassis_mode;
         chassis_cmd_send.vx                     = comm_cmd_data.vx;
         chassis_cmd_send.vy                     = comm_cmd_data.vy;
+        chassis_cmd_send.wz                     = comm_cmd_data.wz;
         chassis_cmd_send.chassis_rotate_speed   = comm_cmd_data.chassis_rotate_speed;
         gimbal_cmd_send.gimbal_mode             = comm_cmd_data.gimbal_mode;
     }
@@ -684,11 +747,12 @@ void RobotCMDTask()
         EmergencyHandler(); //通信离线急停
     }
 #endif
+        lastGimbalMode = gimbal_cmd_send.gimbal_mode;
     // 推送消息,双板通信,视觉通信等
     // 其他应用所需的控制数据在remotecontrolsetmode和mousekeysetmode中完成设置
     // chassis
     // memcpy(&chassis_cmd_send.chassis_power, &referee_data->PowerHeatData.chassis_power, sizeof(float));
-    memcpy(&chassis_cmd_send.power_buffer, &referee_data->PowerHeatData.chassis_power_buffer, sizeof(uint16_t));
+    memcpy(&chassis_cmd_send.power_buffer, &referee_data->PowerHeatData.buffer_energy, sizeof(uint16_t));
     memcpy(&chassis_cmd_send.level, &referee_data->GameRobotStatus.robot_level, sizeof(uint8_t));
     memcpy(&chassis_cmd_send.power_limit, &referee_data->GameRobotStatus.chassis_power_limit, sizeof(uint16_t));
     memcpy(&chassis_cmd_send.SuperCap_flag_from_user, &SuperCap_flag_from_user, sizeof(uint8_t));
@@ -698,7 +762,7 @@ void RobotCMDTask()
     memcpy(&shoot_cmd_send.shooter_heat_cooling_rate, &referee_data->GameRobotStatus.shooter_barrel_cooling_value, sizeof(uint16_t));
     memcpy(&shoot_cmd_send.shooter_referee_heat, &referee_data->PowerHeatData.shooter_17mm_barrel_heat, sizeof(uint16_t));
     memcpy(&shoot_cmd_send.shooter_cooling_limit, &referee_data->GameRobotStatus.shooter_barrel_heat_limit, sizeof(uint16_t));
-    memcpy(&shoot_cmd_send.bullet_speed, &referee_data->ShootData.bullet_speed, sizeof(float));
+    memcpy(&shoot_cmd_send.bullet_speed, &referee_data->ShootData.initial_speed, sizeof(float));
 
     // UI
     // memcpy(referee_data_for_ui, referee_data, sizeof(referee_info_t));

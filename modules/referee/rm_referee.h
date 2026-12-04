@@ -42,37 +42,37 @@ typedef struct
 
     xFrameHeader FrameHeader; // 接收到的帧头信息
     uint16_t CmdID;
-    ext_game_state_t GameState;                            // 0x0001
-    ext_game_result_t GameResult;                          // 0x0002
-    ext_game_robot_HP_t GameRobotHP;                       // 0x0003
-    ext_event_data_t EventData;                            // 0x0101
-    ext_referee_warning_t RefereeWarning;                 // 0x0104
-    ext_dart_info_t DartInfo;                              // 0x105
-    ext_game_robot_status_t GameRobotStatus;                 // 0x0201
-    ext_power_heat_data_t PowerHeatData;                   // 0x0202
-    ext_game_robot_pos_t GameRobotPos;                     // 0x0203
-    ext_buff_t BuffMusk;                              // 0x0204
-    ext_hurt_data_t RobotHurt;                            // 0x0206
-    ext_shoot_data_t ShootData;                            // 0x0207
-    ext_projectile_allowance_t ProjectileAllowance;            // 0x0208
-    ext_rfid_status_t Rfid_Status;                             // 0x0209
-    ext_dart_client_cmd_t DdartClientCmd;                    // 0x020A
-    ext_ground_robot_position_t GroundRobotPosition;         // 0x020B
-    ext_radar_mark_data_t RadarMarkData;                     // 0x020C
-    ext_sentry_info_t SentryInfo;                             // 0x020D
-    ext_radar_info_t RadarInfo;                               // 0x020E
+    game_status_t GameState;                            // 0x0001
+    game_result_t GameResult;                          // 0x0002
+    game_robot_HP_t GameRobotHP;                       // 0x0003
+    event_data_t EventData;                            // 0x0101
+    referee_warning_t RefereeWarning;                 // 0x0104
+    dart_info_t DartInfo;                              // 0x0105
+    robot_status_t GameRobotStatus;                 // 0x0201
+    power_heat_data_t PowerHeatData;                   // 0x0202
+    robot_pos_t GameRobotPos;                     // 0x0203
+    buff_t BuffMusk;                              // 0x0204
+    hurt_data_t RobotHurt;                            // 0x0206
+    shoot_data_t ShootData;                            // 0x0207
+    projectile_allowance_t ProjectileAllowance;            // 0x0208
+    rfid_status_t Rfid_Status;                             // 0x0209
+    dart_client_cmd_t DdartClientCmd;                    // 0x020A
+    ground_robot_position_t GroundRobotPosition;         // 0x020B
+    radar_mark_data_t RadarMarkData;                     // 0x020C
+    sentry_info_t SentryInfo;                             // 0x020D
+    radar_info_t RadarInfo;                               // 0x020E
    // 0x0301
-    ext_map_command_t MapCommand;                             // 0x0303
-    ext_map_robot_data_t MapRobotData;                       // 0x0305
-    ext_map_data_t MapData;                                   // 0x0307
-    ext_custom_info_t CustomInfo;                             // 0x0308
+    map_command_t MapCommand;                             // 0x0303
+    map_robot_data_t MapRobotData;                       // 0x0305
+    map_data_t MapData;                                   // 0x0307
+    custom_info_t CustomInfo;                             // 0x0308
 
 
     
   
 
     // 自定义交互数据的接收
-    Communicate_ReceiveData_t ReceiveData;
+    robot_interaction_data_t ReceiveData;
 
     uint8_t init_flag;
 } referee_info_t;
@@ -115,7 +115,7 @@ referee_info_t *RefereeInit(UART_HandleTypeDef *referee_usart_handle);
 
 /**
  * @brief UI绘制和交互数的发送接口,由UI绘制任务和多机通信函数调用
- * @note 内部包含了一个实时系统的延时函数,这是因为裁判系统接收CMD数据至高位10Hz
+ * @note 内部包含实时系统延时，0x0301命令上行频率上限为30Hz
  *
  * @param send 发送数据首地址
  * @param tx_len 发送长度

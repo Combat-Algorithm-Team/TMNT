@@ -35,21 +35,27 @@
 #define PITCH_POS_UP_LIMIT_ECD    4900 // 云台俯仰上限位的编码器值，机械改动后需重新标定
 #define PITCH_POS_DOWN_LIMIT_ECD  3750 // 云台俯仰下限位的编码器值，机械改动后需重新标定
 
-#define PITCH_HORIZON_POS           0.960f  // 云台水平时电机反馈位置
-#define PITCH_UP_POS                0.5f  // 云台上限位时电机反馈位置（较机械限位略保守）
-#define PITCH_DOWN_POS              1.4f  // 云台下限位时电机反馈位置（较机械限位略保守）
-#define YAW_BIG_YAW_ALIGN_ECD       5426    // 大小 Yaw 对齐时小 Yaw 编码器值
-#define YAW_LEFT_LIMIT_ECD          7000    //小Yaw左限位时电机反馈位置
+#define PITCH_HORIZON_POS           -1.961f  // 云台水平时电机反馈位置
+#define PITCH_UP_POS                -1.312f  // 云台上限位时电机反馈位置（较机械限位略保守）
+#define PITCH_DOWN_POS              -2.532f  // 云台下限位时电机反馈位置（较机械限位略保守）
+#define YAW_BIG_YAW_ALIGN_ECD       4741    // 大小 Yaw 对齐时小 Yaw 编码器值
+#define YAW_LEFT_LIMIT_ECD          6200    //小Yaw左限位时电机反馈位置
 #define YAW_RIGHT_LIMIT_ECD         4000    //小Yaw右限位时电机反馈位置
-#define BIG_YAW_CHASSIS_ALIGN_POS   -1.4406f //大Yaw与底盘对齐时单机反馈位置
+#define BIG_YAW_CHASSIS_ALIGN_POS   -1.882f //大Yaw与底盘对齐时电机反馈位置
 #define LOADER_ANGLE_PER_BULLET     3240.0f   // 拨出一发弹丸时拨盘转动角度（36 * 90）
 #define SEARCH_RANGE                100.0f  //小yaw搜索范围（注意不要超出机械限位）
 #define SEARCH_YAW_SPEED            0.15f
 #define SEARCH_PITCH_SPEED          0.0010f
 
+#define ROLL_UP_LIMIT               1.589f
+#define ROLL_UP                     1.208f
+#define ROLL_OK_THRESHOLD_RAD       0.5f
+#define ROLL_DOWN                   -0.200f
+#define ROLL_DOEN_LIMIT             -0.316f
+#define ROLL_PRE                    0.200f
 
-#define STEERING_RF_ECD             1325
-#define STEERING_LB_ECD             8169
+#define STEERING_RF_ECD             3239
+#define STEERING_LB_ECD             103
 #define STEERING_RF_ANGLE           STEERING_RF_ECD * ECD_ANGLE_COEF_DJI
 #define STEERING_LB_ANGLE           STEERING_LB_ECD * ECD_ANGLE_COEF_DJI
 
@@ -154,6 +160,7 @@ typedef enum {
     CHASSIS_NO_FOLLOW,         // 不跟随，允许全向平移
     CHASSIS_FOLLOW_GIMBAL_YAW, // 跟随模式，底盘叠加角度环控制
     CHASSIS_REVERSE_ROTATE,    // 反方向小陀螺
+    CHASSIS_HOLE,
 } chassis_mode_e;
 
 // 云台模式设置
@@ -161,6 +168,7 @@ typedef enum {
     GIMBAL_ZERO_FORCE = 0, // 电流零输出
     GIMBAL_GYRO_MODE,      // 云台陀螺仪反馈模式,反馈值为陀螺仪pitch,total_yaw_angle,底盘可以为小陀螺和跟随模式
     GIMBAL_SEARCH_MODE,
+    GIMBAL_HOLE,
 } gimbal_mode_e;
 typedef enum {
     NUC_NORMAL = 0,
@@ -192,6 +200,13 @@ typedef enum {
     LOAD_REINIT,         // 预初始化
     LOAD_INFRARED_INIT,  // 对射式红外传感器初始化
 } loader_state_e;
+
+typedef enum {
+    HOLE_NORMAL = 0,
+    HOLE_GYRO2HOLE_PRE,
+    HOLE_ENABLE,
+    HOLE_HOLE2GYRO_PRE,
+} hole_state_e;
 
 typedef struct {
     float vx;
@@ -242,7 +257,7 @@ typedef struct
     float gimbal_error_angle;        // 云台当前位置与目标（归中）位置的夹角
     chassis_mode_e chassis_mode;
     NUC_mode_e control_type;
-    uint8_t chassis_rotate_speed;
+    int8_t chassis_rotate_speed;
     // UI部分
     //  ...
 
@@ -253,6 +268,7 @@ typedef struct
 { // 云台角度控制
     float yaw;
     float pitch;
+    float roll;
     gimbal_mode_e gimbal_mode;
     NUC_mode_e control_type;
 
@@ -320,6 +336,7 @@ typedef struct
     uint16_t yaw_motor_single_round_angle;
     uint16_t yaw_ecd;
     uint8_t gimbal_online;
+    uint8_t roll_ok;
     float pitch_motor_pos;
 } Gimbal_Upload_Data_s;
 
