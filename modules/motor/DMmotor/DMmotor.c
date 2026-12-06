@@ -213,6 +213,18 @@ void DMMotorChangeFeed(DMMotorInstance *motor, Closeloop_Type_e loop, Feedback_S
         LOGERROR("[DMMotor] loop type error, check memory access and func param");
 }
 
+void DMMotorSetPositionLimit(DMMotorInstance *motor, float min_position, float max_position)
+{
+    if (motor == NULL || min_position >= max_position) {
+        LOGERROR("[DMMotor] invalid position limit");
+        return;
+    }
+
+    motor->position_min = min_position;
+    motor->position_max = max_position;
+    motor->position_limit_enabled = 1U;
+}
+
 void DMMotorControl()
 {
     float pid_measure, pid_ref;
@@ -291,6 +303,18 @@ void DMMotorControl()
             }
             if (setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE)
                 pid_ref *= -1;
+
+            if (motor->position_limit_enabled) {
+                const uint8_t upper_limit_blocked =
+                    (measure->total_pos >= motor->position_max) && (pid_ref > 0.0f);
+                const uint8_t lower_limit_blocked =
+                    (measure->total_pos <= motor->position_min) && (pid_ref < 0.0f);
+
+                if (upper_limit_blocked || lower_limit_blocked) {
+                    pid_ref = 0.0f;
+                    DMMotorClearIntegral(motor);
+                }
+            }
             motor->ctrl.tor_set = pid_ref;
         }
 

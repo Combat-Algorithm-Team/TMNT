@@ -18,8 +18,8 @@
 
 /* 开发板类型定义，烧录时注意不要弄错对应功能；修改定义后需要重新编译；只能存在一个定义 */
 // #define ONE_BOARD // 单板控制整车
-#define CHASSIS_BOARD // 底盘板
-// #define GIMBAL_BOARD  // 云台板
+ //#define CHASSIS_BOARD // 底盘板
+#define GIMBAL_BOARD  // 云台板
 
 //#define VISION_USE_VCP // 使用虚拟串口发送视觉数据
 // #define VISION_USE_UART // 使用串口发送视觉数据
@@ -49,7 +49,13 @@
 
 #define ROLL_UP_LIMIT               1.589f
 #define ROLL_UP                     1.208f
-#define ROLL_OK_THRESHOLD_RAD       0.5f
+#define ROLL_IMU_HORIZONTAL_REF     0.0f // 正常模式下相机水平时的Roll反馈参考值
+#define ROLL_IMU_SPEED_LIMIT        1.5f // IMU角度环输出的最大目标角速度，单位rad/s
+#define ROLL_IMU_TORQUE_LIMIT       3.5f // IMU速度环输出限幅，对应MIT力矩指令
+#define ROLL_OK_POSITION_TOLERANCE  0.05f // 切回IMU反馈前，Roll距直立位置的允许误差，单位rad
+#define ROLL_OK_SPEED_TOLERANCE     0.10f // 切回IMU反馈前，Roll允许的最大角速度，单位rad/s
+#define ROLL_OK_CONFIRM_CYCLES      100U // 位置和速度连续满足条件的周期数，任务频率1kHz
+#define ROLL_IMU_READY_CYCLES       100U // IMU连续有效后才允许Roll使用IMU反馈
 #define ROLL_DOWN                   -0.200f
 #define ROLL_DOEN_LIMIT             -0.316f
 #define ROLL_PRE                    0.200f
