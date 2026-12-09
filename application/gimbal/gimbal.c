@@ -60,7 +60,7 @@ Motor_PID_Para_s yaw_PID_para[2] =
             .Kd            = 0,//5, // 30
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement | PID_OutputFilter,
             .IntegralLimit = 3000,
-            .MaxOut        = 3000, // 20000
+            .MaxOut        = 10000, // 20000
         }
     },
     {//1:OTHER_FEED
@@ -138,7 +138,7 @@ Motor_PID_Para_s roll_PID_para[2] =
             .DeadBand      = 0,
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
             .IntegralLimit = 1,
-            .MaxOut        = 3,
+            .MaxOut        = 1,
         },
         .speed_PID = {
             .Kp            = 15,
@@ -389,7 +389,7 @@ void GimbalInit()
     //YAW
     Motor_Init_Config_s yaw_config = {
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id      = 1,
         },
         .controller_param_init_config = {
@@ -421,7 +421,7 @@ void GimbalInit()
 
     Motor_Init_Config_s pitch_motor_config = {//DM4310
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x02,
             .rx_id = 0x12,
         },
@@ -465,7 +465,7 @@ void GimbalInit()
 
     Motor_Init_Config_s roll_motor_config = {//DM4340
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x01,
             .rx_id = 0x11,
         },
@@ -618,7 +618,10 @@ void GimbalTask()
             DJIMotorEnable(yaw_motor);
             DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
             DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
-            DJIMotorSetRef(yaw_motor, YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI);
+            DJIMotorSetRef(yaw_motor,
+                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI +
+                            360.0f * roundf((yaw_motor->measure.total_angle -
+                                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI) / 360.0f));
             
             DMMotorEnable1(pitch_motor);
             DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, MOTOR_FEED);

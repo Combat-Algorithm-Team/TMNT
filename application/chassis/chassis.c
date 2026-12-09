@@ -181,7 +181,7 @@ void ChassisInit()
     steering_rf                                                             = DJIMotorInit(&steering_config);
 
     steering_config.can_init_config.can_handle                              = &hcan1;
-    steering_config.can_init_config.tx_id                                   = 1;
+    steering_config.can_init_config.tx_id                                   = 4;
     steering_lb                                                             = DJIMotorInit(&steering_config);
 
     //  @todo: 当前未统一电机正反方向，仍需手动处理 reference 正负号，待电机模块支持后修复
