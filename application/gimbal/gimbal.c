@@ -215,6 +215,8 @@ static void PID_para_set(Feedback_Source_e feed_type)
     pitch_motor->motor_controller.speed_PID.DeadBand      = pitch_PID_para[feed_type].speed_PID.DeadBand;
     pitch_motor->motor_controller.speed_PID.Improve       = pitch_PID_para[feed_type].speed_PID.Improve;
     pitch_motor->motor_controller.speed_PID.IntegralLimit = pitch_PID_para[feed_type].speed_PID.IntegralLimit;
+    pitch_motor->motor_settings.feedforward_flag =
+        (feed_type == MOTOR_FEED) ? FEEDFORWARD_NONE : CURRENT_FEEDFORWARD;
 
     roll_motor->motor_controller.angle_PID.Kp            = roll_PID_para[MOTOR_FEED].angle_PID.Kp;
     roll_motor->motor_controller.angle_PID.Ki            = roll_PID_para[MOTOR_FEED].angle_PID.Ki;
@@ -450,9 +452,9 @@ void GimbalInit()
             .close_loop_type       = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag    = MOTOR_DIRECTION_NORMAL,
             .feedback_reverse_flag = FEEDBACK_DIRECTION_NORMAL,
-            .feedforward_flag      = FEEDFORWARD_NONE,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             .mpc_type              = SELF_PID,
-            // .feedforward_flag      = CURRENT_FEEDFORWARD,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             // .mpc_type              = MPC_SPEED_PARALLEL,
             .control_range = {
                 .P_max = 12.5,
@@ -547,7 +549,7 @@ void GimbalTask()
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
 
 #ifdef GIMBAL_BOARD
-    pitch_tor_feedforward_ori = 0.8 * tan(0.82 - abs(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]));
+    pitch_tor_feedforward_ori = 1.0f * cosf(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]);
     roll_tor_feedfoeward = UpdateRollTorFeedforward();
     if(gimbal_cmd_recv.control_type == NUC_CONTROL)
     {

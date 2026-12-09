@@ -42,7 +42,7 @@
 #define YAW_LEFT_LIMIT_ECD          6200    //小Yaw左限位时电机反馈位置
 #define YAW_RIGHT_LIMIT_ECD         4000    //小Yaw右限位时电机反馈位置
 #define BIG_YAW_CHASSIS_ALIGN_POS   2.172f //大Yaw与底盘对齐时电机反馈位置
-#define LOADER_ANGLE_PER_BULLET     3240.0f   // 拨出一发弹丸时拨盘转动角度（36 * 90）
+#define LOADER_ANGLE_PER_BULLET     4050.0f   // 拨出一发弹丸时拨盘转动角度（36 * 90）
 #define SEARCH_RANGE                100.0f  //小yaw搜索范围（注意不要超出机械限位）
 #define SEARCH_YAW_SPEED            0.15f
 #define SEARCH_PITCH_SPEED          0.0010f
