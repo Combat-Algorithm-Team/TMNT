@@ -469,11 +469,11 @@ static void RemoteControlSet()
         yaw_control-= YAW_K * (float)WFLY_data[TEMP].rocker_l_;
         pitch_control-=PITCH_K * (float)WFLY_data[TEMP].rocker_l1;
         // 比赛模式暂不启用搜索，保留无目标时的搜索逻辑。
-        // if(NUC_cmd.shoot == 0 && gimbal_fetch_data.gimbal_online)
-        // {
-        //     gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
-        //     Search();
-        // }
+         if(NUC_cmd.shoot == 0 && gimbal_fetch_data.gimbal_online)
+         {
+             gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
+             Search();
+         }
     }
     else if(WFLY_data[TEMP].state_SE == SWITCH_DOWN)
     {
