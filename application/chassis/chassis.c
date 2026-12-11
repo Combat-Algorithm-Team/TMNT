@@ -82,7 +82,7 @@ static ramp_t rotate_ramp;
 static float offset_angle;
 static float sin_theta, cos_theta;
 static float chassis_speed_direction;
-static volatile float chassis_offset_delay_s        = 0.4f;
+static volatile float chassis_offset_delay_s        = 0.0f;
 static volatile float chassis_offset_ff_limit_deg   = 90.0f;
 static volatile float chassis_offset_ff_min_speed   = 100.0f;
 static volatile float chassis_offset_ff_full_speed  = CHASSIS_HIGH_SPEED * 2.0f;
@@ -176,22 +176,22 @@ void ChassisInit()
         },
         .motor_type = GM6020
     };
-    steering_config.can_init_config.can_handle                              = &hcan2;
-    steering_config.can_init_config.tx_id                                   = 1;
+    steering_config.can_init_config.can_handle                              = &hcan1;
+    steering_config.can_init_config.tx_id                                   = 2;
     steering_rf                                                             = DJIMotorInit(&steering_config);
 
-    steering_config.can_init_config.can_handle                              = &hcan2;
-    steering_config.can_init_config.tx_id                                   = 2;
+    steering_config.can_init_config.can_handle                              = &hcan1;
+    steering_config.can_init_config.tx_id                                   = 4;
     steering_lb                                                             = DJIMotorInit(&steering_config);
 
     //  @todo: 当前未统一电机正反方向，仍需手动处理 reference 正负号，待电机模块支持后修复
     chassis_motor_config.can_init_config.can_handle                         = &hcan1;
-    chassis_motor_config.can_init_config.tx_id                              = 3;
+    chassis_motor_config.can_init_config.tx_id                              = 4;
     chassis_motor_config.controller_setting_init_config.motor_reverse_flag  = MOTOR_DIRECTION_NORMAL;
     motor_rf                                                                = DJIMotorInit(&chassis_motor_config);
 
     chassis_motor_config.can_init_config.can_handle                         = &hcan1;
-    chassis_motor_config.can_init_config.tx_id                              = 4;
+    chassis_motor_config.can_init_config.tx_id                              = 3;
     chassis_motor_config.controller_setting_init_config.motor_reverse_flag  = MOTOR_DIRECTION_NORMAL;
     motor_lb                                                                = DJIMotorInit(&chassis_motor_config);
 
@@ -399,7 +399,7 @@ static void SteeringCalculate(void)
             wheelset_lb.angle_ref = steering_lb->measure.total_angle + wheelset_lb.rotate_range + 180.0f;
         }
     } else {
-        wheelset_lb.angle_target = wheelset_lb.angle_measure + wheelset_lb.rotate_range;
+        wheelset_lb.angle_target = RAD_2_DEGREE * wheelset_lb.angle_speed + wheelset_lb.rotate_range;
         wheelset_lb.angle_ref = steering_lb->measure.total_angle + wheelset_lb.rotate_range;
     }
     wheelset_lb.angle_diff      = RAD_2_DEGREE * wheelset_lb.angle_speed - wheelset_lb.angle_measure;
@@ -468,8 +468,8 @@ static uint8_t supercap_task_div_cnt = 0;
         SuperCapTask();
     }
      // 设定速度参考值
-     DJIMotorSetRef(motor_rf, wheelset_rf.vt);
-     DJIMotorSetRef(motor_lb, wheelset_lb.vt);
+    DJIMotorSetRef(motor_rf, wheelset_rf.vt);
+    DJIMotorSetRef(motor_lb, wheelset_lb.vt);
  }
 
 
@@ -823,6 +823,10 @@ void ChassisTask()
         DJIMotorEnable(motor_lb);
         DJIMotorEnable(steering_rf);
         DJIMotorEnable(steering_lb);
+        // DJIMotorStop(motor_rf);
+        // DJIMotorStop(motor_lb);
+        // DJIMotorStop(steering_rf);
+        // DJIMotorStop(steering_lb);
     }
 
     static float current_speed_vw, vw_set;
@@ -868,7 +872,7 @@ void ChassisTask()
            //  if (cap->cap_msg_s.SuperCap_open_flag_from_real == SUPERCAP_PMOS_OPEN) {
            //      vw_set = 7000;
            //  } else {
-                vw_set = 10 * ((float)chassis_cmd_recv.chassis_rotate_speed / 255.0f);
+                vw_set = 20.0f * ((float)chassis_cmd_recv.chassis_rotate_speed / 255.0f);
             // }
 
 
@@ -885,6 +889,9 @@ void ChassisTask()
             // chassis_cmd_recv.wz = -2500;
             chassis_vw          = -2;
             offset_angle       += 22.0f;
+            break;
+        case CHASSIS_HOLE:
+            chassis_vw = chassis_cmd_recv.wz;
             break;
         default:
             break;

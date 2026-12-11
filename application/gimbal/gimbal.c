@@ -34,11 +34,295 @@ float pitch_tor_feedforward_ori = 0;
 float pitch_vel_feedforward = 0;
 float yaw_vel_feedforward = 0;
 float yaw_tor_feedforward = 0;
+float roll_tor_feedfoeward = 0;
 volatile static float yaw_tor_k = 60.0f;
 extern  NUC_cmd_t NUC_cmd;
 extern chassis_speed_measure_t speed_measure;
 
+#ifdef GIMBAL_BOARD
+
+
+Motor_PID_Para_s yaw_PID_para[2] =
+{
+    {//0:MOTOR_FEED
+        .angle_PID = {
+            .Kp             = 20,//12, // 0.24, // 0.31, // 0.45
+            .Ki             = 0.0f,
+            .Kd             = 0,//0.02,//0.01,
+            .DeadBand       = 0.0f,
+            .Improve        = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement,
+            .IntegralLimit  = 20, 
+            .MaxOut         = 50,
+        },
+        .speed_PID = {
+            .Kp            = 100,//6000,//10000, //11000,
+            .Ki            = 0,    // 0
+            .Kd            = 0,//5, // 30
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement | PID_OutputFilter,
+            .IntegralLimit = 3000,
+            .MaxOut        = 10000, // 20000
+        }
+    },
+    {//1:OTHER_FEED
+        .angle_PID = {
+            .Kp             = 1,//12, // 0.24, // 0.31, // 0.45
+            .Ki             = 0.0f,
+            .Kd             = 0,//0.02,//0.01,
+            .DeadBand       = 0.0f,
+            .Improve        = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement,
+            .IntegralLimit  = 20, 
+            .MaxOut         = 1000,
+        },
+        .speed_PID = {
+            .Kp            = 500,//6000,//10000, //11000,
+            .Ki            = 0,    // 0
+            .Kd            = 0,//5, // 30
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement | PID_OutputFilter,
+            .IntegralLimit = 3000,
+            .MaxOut        = 10000, // 20000
+        }
+    }
+};
+
+Motor_PID_Para_s pitch_PID_para[2] =
+{
+    {//0:MOTOR_FEED
+        .angle_PID = {
+            .Kp            = 50,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 3,
+            .MaxOut        = 10,
+        },
+        .speed_PID = {
+            .Kp            = 1,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 1,
+            .MaxOut        = 3,
+        }
+    },
+    {//1:OTHER_FEED
+        .angle_PID = {
+            .Kp            = 50,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 3,
+            .MaxOut        = 100,
+        },
+        .speed_PID = {
+            .Kp            = 1,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 1,
+            .MaxOut        = 3,
+        }
+    }
+};
+
+Motor_PID_Para_s roll_PID_para[2] =
+{
+    {//0:MOTOR_FEED
+        .angle_PID = {
+            .Kp            = 4,
+            .Ki            = 0.5,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 1,
+            .MaxOut        = 1,
+        },
+        .speed_PID = {
+            .Kp            = 15,
+            .Ki            = 10,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 1,
+            .MaxOut        = 15,
+        }
+    },
+    {//1:OTHER_FEED
+        .angle_PID = {
+            .Kp            = 15,
+            .Ki            = 0.0,
+            .Kd            = 0.01,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 0.5,
+            .MaxOut        = 0,
+        },
+        .speed_PID = {
+            .Kp            = 25,
+            .Ki            = 0,
+            .Kd            = 0.03,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 0.5,
+            .MaxOut        = 0,
+        }
+    }
+};
+
+static void Iout_reset()
+{
+    yaw_motor->motor_controller.angle_PID.Iout      = 0;
+    yaw_motor->motor_controller.speed_PID.Iout      = 0;
+    pitch_motor->motor_controller.angle_PID.Iout    = 0;
+    pitch_motor->motor_controller.speed_PID.Iout    = 0;
+    roll_motor->motor_controller.angle_PID.Iout     = 0;
+    roll_motor->motor_controller.speed_PID.Iout     = 0;
+}
+
+static void PID_para_set(Feedback_Source_e feed_type)
+{
+    yaw_motor->motor_controller.angle_PID.Kp            = yaw_PID_para[feed_type].angle_PID.Kp;
+    yaw_motor->motor_controller.angle_PID.Ki            = yaw_PID_para[feed_type].angle_PID.Ki;
+    yaw_motor->motor_controller.angle_PID.Kd            = yaw_PID_para[feed_type].angle_PID.Kd;
+    yaw_motor->motor_controller.angle_PID.MaxOut        = yaw_PID_para[feed_type].angle_PID.MaxOut;
+    yaw_motor->motor_controller.angle_PID.DeadBand      = yaw_PID_para[feed_type].angle_PID.DeadBand;
+    yaw_motor->motor_controller.angle_PID.Improve       = yaw_PID_para[feed_type].angle_PID.Improve;
+    yaw_motor->motor_controller.angle_PID.IntegralLimit = yaw_PID_para[feed_type].angle_PID.IntegralLimit;
+
+    yaw_motor->motor_controller.speed_PID.Kp            = yaw_PID_para[feed_type].speed_PID.Kp;
+    yaw_motor->motor_controller.speed_PID.Ki            = yaw_PID_para[feed_type].speed_PID.Ki;
+    yaw_motor->motor_controller.speed_PID.Kd            = yaw_PID_para[feed_type].speed_PID.Kd;
+    yaw_motor->motor_controller.speed_PID.MaxOut        = yaw_PID_para[feed_type].speed_PID.MaxOut;
+    yaw_motor->motor_controller.speed_PID.DeadBand      = yaw_PID_para[feed_type].speed_PID.DeadBand;
+    yaw_motor->motor_controller.speed_PID.Improve       = yaw_PID_para[feed_type].speed_PID.Improve;
+    yaw_motor->motor_controller.speed_PID.IntegralLimit = yaw_PID_para[feed_type].speed_PID.IntegralLimit;
+
+    pitch_motor->motor_controller.angle_PID.Kp            = pitch_PID_para[feed_type].angle_PID.Kp;
+    pitch_motor->motor_controller.angle_PID.Ki            = pitch_PID_para[feed_type].angle_PID.Ki;
+    pitch_motor->motor_controller.angle_PID.Kd            = pitch_PID_para[feed_type].angle_PID.Kd;
+    pitch_motor->motor_controller.angle_PID.MaxOut        = pitch_PID_para[feed_type].angle_PID.MaxOut;
+    pitch_motor->motor_controller.angle_PID.DeadBand      = pitch_PID_para[feed_type].angle_PID.DeadBand;
+    pitch_motor->motor_controller.angle_PID.Improve       = pitch_PID_para[feed_type].angle_PID.Improve;
+    pitch_motor->motor_controller.angle_PID.IntegralLimit = pitch_PID_para[feed_type].angle_PID.IntegralLimit;
+
+    pitch_motor->motor_controller.speed_PID.Kp            = pitch_PID_para[feed_type].speed_PID.Kp;
+    pitch_motor->motor_controller.speed_PID.Ki            = pitch_PID_para[feed_type].speed_PID.Ki;
+    pitch_motor->motor_controller.speed_PID.Kd            = pitch_PID_para[feed_type].speed_PID.Kd;
+    pitch_motor->motor_controller.speed_PID.MaxOut        = pitch_PID_para[feed_type].speed_PID.MaxOut;
+    pitch_motor->motor_controller.speed_PID.DeadBand      = pitch_PID_para[feed_type].speed_PID.DeadBand;
+    pitch_motor->motor_controller.speed_PID.Improve       = pitch_PID_para[feed_type].speed_PID.Improve;
+    pitch_motor->motor_controller.speed_PID.IntegralLimit = pitch_PID_para[feed_type].speed_PID.IntegralLimit;
+    pitch_motor->motor_settings.feedforward_flag =
+        (feed_type == MOTOR_FEED) ? FEEDFORWARD_NONE : CURRENT_FEEDFORWARD;
+
+    roll_motor->motor_controller.angle_PID.Kp            = roll_PID_para[MOTOR_FEED].angle_PID.Kp;
+    roll_motor->motor_controller.angle_PID.Ki            = roll_PID_para[MOTOR_FEED].angle_PID.Ki;
+    roll_motor->motor_controller.angle_PID.Kd            = roll_PID_para[MOTOR_FEED].angle_PID.Kd;
+    roll_motor->motor_controller.angle_PID.MaxOut        = roll_PID_para[MOTOR_FEED].angle_PID.MaxOut;
+    roll_motor->motor_controller.angle_PID.DeadBand      = roll_PID_para[MOTOR_FEED].angle_PID.DeadBand;
+    roll_motor->motor_controller.angle_PID.Improve       = roll_PID_para[MOTOR_FEED].angle_PID.Improve;
+    roll_motor->motor_controller.angle_PID.IntegralLimit = roll_PID_para[MOTOR_FEED].angle_PID.IntegralLimit;
+
+    roll_motor->motor_controller.speed_PID.Kp            = roll_PID_para[MOTOR_FEED].speed_PID.Kp;
+    roll_motor->motor_controller.speed_PID.Ki            = roll_PID_para[MOTOR_FEED].speed_PID.Ki;
+    roll_motor->motor_controller.speed_PID.Kd            = roll_PID_para[MOTOR_FEED].speed_PID.Kd;
+    roll_motor->motor_controller.speed_PID.MaxOut        = roll_PID_para[MOTOR_FEED].speed_PID.MaxOut;
+    roll_motor->motor_controller.speed_PID.DeadBand      = roll_PID_para[MOTOR_FEED].speed_PID.DeadBand;
+    roll_motor->motor_controller.speed_PID.Improve       = roll_PID_para[MOTOR_FEED].speed_PID.Improve;
+    roll_motor->motor_controller.speed_PID.IntegralLimit = roll_PID_para[MOTOR_FEED].speed_PID.IntegralLimit;
+}
+
+static void UpdateRollOk(gimbal_mode_e mode, const DMMotorInstance *motor)
+{
+    gimbal_feedback_data.roll_ok =
+        (mode == GIMBAL_HOLE && motor->measure.total_pos > ROLL_OK_THRESHOLD_RAD);
+}
+
+static float UpdateRollTorFeedforward()
+{
+    // up 为重力矩零位，向下偏转 90° 时前馈为 +3 N·m。
+    return 2.0f * sinf(ROLL_UP - roll_motor->measure.total_pos);
+}
+
+#endif
+
 #ifdef CHASSIS_BOARD
+#define BIG_YAW_HOLE_ALIGN_TOLERANCE_RAD (5.0f * DEGREE_2_RAD)
+#define BIG_YAW_HOLE_ALIGN_CYCLES        500U
+
+// 大 Yaw 始终使用电机反馈，OTHER_FEED 仅作为普通和搜索模式的参数索引。
+Motor_PID_Para_s big_yaw_PID_para[2] =
+{
+    {//0:MOTOR_FEED
+        .angle_PID = {
+            .Kp            = 8,
+            .Ki            = 2,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 3,
+            .MaxOut        = 30,
+        },
+        .speed_PID = {
+            .Kp            = 1,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 0,
+            .MaxOut        = 10,
+        },
+    },
+    {//1:OTHER_FEED
+        .angle_PID = {
+            .Kp            = 5,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 3,
+            .MaxOut        = 30,
+        },
+        .speed_PID = {
+            .Kp            = 1.1,
+            .Ki            = 0,
+            .Kd            = 0,
+            .DeadBand      = 0,
+            .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
+            .IntegralLimit = 0,
+            .MaxOut        = 10,
+        },
+    },
+};
+
+static void Iout_reset()
+{
+    big_yaw_motor->motor_controller.angle_PID.Iout = 0;
+    big_yaw_motor->motor_controller.speed_PID.Iout = 0;
+}
+
+static void PID_para_set(Feedback_Source_e feed_type)
+{
+    big_yaw_motor->motor_controller.angle_PID.Kp            = big_yaw_PID_para[feed_type].angle_PID.Kp;
+    big_yaw_motor->motor_controller.angle_PID.Ki            = big_yaw_PID_para[feed_type].angle_PID.Ki;
+    big_yaw_motor->motor_controller.angle_PID.Kd            = big_yaw_PID_para[feed_type].angle_PID.Kd;
+    big_yaw_motor->motor_controller.angle_PID.MaxOut        = big_yaw_PID_para[feed_type].angle_PID.MaxOut;
+    big_yaw_motor->motor_controller.angle_PID.DeadBand      = big_yaw_PID_para[feed_type].angle_PID.DeadBand;
+    big_yaw_motor->motor_controller.angle_PID.Improve       = big_yaw_PID_para[feed_type].angle_PID.Improve;
+    big_yaw_motor->motor_controller.angle_PID.IntegralLimit = big_yaw_PID_para[feed_type].angle_PID.IntegralLimit;
+
+    big_yaw_motor->motor_controller.speed_PID.Kp            = big_yaw_PID_para[feed_type].speed_PID.Kp;
+    big_yaw_motor->motor_controller.speed_PID.Ki            = big_yaw_PID_para[feed_type].speed_PID.Ki;
+    big_yaw_motor->motor_controller.speed_PID.Kd            = big_yaw_PID_para[feed_type].speed_PID.Kd;
+    big_yaw_motor->motor_controller.speed_PID.MaxOut        = big_yaw_PID_para[feed_type].speed_PID.MaxOut;
+    big_yaw_motor->motor_controller.speed_PID.DeadBand      = big_yaw_PID_para[feed_type].speed_PID.DeadBand;
+    big_yaw_motor->motor_controller.speed_PID.Improve       = big_yaw_PID_para[feed_type].speed_PID.Improve;
+    big_yaw_motor->motor_controller.speed_PID.IntegralLimit = big_yaw_PID_para[feed_type].speed_PID.IntegralLimit;
+}
+
 static uint8_t SearchMotorIsOnline(const DMMotorInstance *motor)
 {
     float now_ms;
@@ -50,6 +334,23 @@ static uint8_t SearchMotorIsOnline(const DMMotorInstance *motor)
     now_ms = DWT_GetTimeline_ms();
     return (now_ms - motor->last_feedback_ms) <= SEARCH_MOTOR_OFFLINE_TIMEOUT_MS;
 }
+
+static void UpdateHoleOk(gimbal_mode_e mode, const DMMotorInstance *motor)
+{
+    static uint16_t hole_align_cycles;
+
+    // 上板在过洞预备阶段仍发送 GIMBAL_GYRO_MODE。
+    if (mode == GIMBAL_GYRO_MODE &&
+        fabsf(remainderf(motor->measure.total_pos - BIG_YAW_CHASSIS_ALIGN_POS, PI2)) <= BIG_YAW_HOLE_ALIGN_TOLERANCE_RAD) {
+        if (hole_align_cycles < BIG_YAW_HOLE_ALIGN_CYCLES) {
+            ++hole_align_cycles;
+        }
+    } else {
+        hole_align_cycles = 0;
+    }
+    comm_upload_data.HOLE_OK = (hole_align_cycles == BIG_YAW_HOLE_ALIGN_CYCLES);
+}
+
 #endif
 
 void GimbalInit()
@@ -94,23 +395,8 @@ void GimbalInit()
             .tx_id      = 1,
         },
         .controller_param_init_config = {
-            .angle_PID = {
-                .Kp            = 2,//12, // 0.24, // 0.31, // 0.45
-                .Ki            = 0.0f,
-                .Kd            = 0,//0.02,//0.01,
-                .DeadBand      = 0.0f,
-                .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement,
-                .IntegralLimit = 20, 
-                .MaxOut = 1000,
-            },
-            .speed_PID = {
-                .Kp            = 2000,//6000,//10000, //11000,
-                .Ki            = 0,    // 0
-                .Kd            = 0,//5, // 30
-                .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement | PID_OutputFilter,
-                .IntegralLimit = 3000,
-                .MaxOut        = 10000, // 20000
-            },
+            .angle_PID = yaw_PID_para[OTHER_FEED].angle_PID,
+            .speed_PID = yaw_PID_para[OTHER_FEED].speed_PID,
             .mpc_speed_PID = {
                 .Kp            = 5000,
                 .Ki            = 0,
@@ -137,30 +423,14 @@ void GimbalInit()
 
     Motor_Init_Config_s pitch_motor_config = {//DM4310
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x02,
             .rx_id = 0x12,
         },
         .motor_type = DM_Motor,
         .controller_param_init_config ={
-            .angle_PID = {
-                .Kp = 50,
-                .Ki = 100,
-                .Kd = 0.0,
-                .DeadBand = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit ,
-                .IntegralLimit = 3,
-                .MaxOut = 30,
-            },
-            .speed_PID = {
-                .Kp = 1,
-                .Ki = 0.8,
-                .Kd = 0.001,
-                .DeadBand = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit ,
-                .IntegralLimit = 1,
-                .MaxOut = 4,
-            },
+            .angle_PID = pitch_PID_para[OTHER_FEED].angle_PID,
+            .speed_PID = pitch_PID_para[OTHER_FEED].speed_PID,
             .mpc_speed_PID = {
                 .Kp = 0.0f,
                 .Ki = 0,
@@ -181,9 +451,11 @@ void GimbalInit()
             .outer_loop_type       = ANGLE_LOOP,
             .close_loop_type       = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag    = MOTOR_DIRECTION_NORMAL,
-            .feedback_reverse_flag = FEEDBACK_DIRECTION_REVERSE,
+            .feedback_reverse_flag = FEEDBACK_DIRECTION_NORMAL,
             .feedforward_flag      = CURRENT_FEEDFORWARD,
-            .mpc_type              = MPC_SPEED_PARALLEL,
+            .mpc_type              = SELF_PID,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
+            // .mpc_type              = MPC_SPEED_PARALLEL,
             .control_range = {
                 .P_max = 12.5,
                 .V_max = 30,
@@ -201,24 +473,9 @@ void GimbalInit()
         },
         .motor_type = DM_Motor,
         .controller_param_init_config = {
-            .angle_PID = {
-                .Kp = 15,
-                .Ki = 0.0,
-                .Kd = 0.01,
-                .DeadBand = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit,
-                .IntegralLimit = 0.5,
-                .MaxOut = 0,
-            },
-            .speed_PID = {
-                .Kp = 25,
-                .Ki = 0,
-                .Kd = 0.03,
-                .DeadBand = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit,
-                .IntegralLimit = 0.5,
-                .MaxOut = 0,
-            },
+            .angle_PID = roll_PID_para[MOTOR_FEED].angle_PID,
+            .speed_PID = roll_PID_para[MOTOR_FEED].speed_PID,
+            .current_feedforward_ptr = &roll_tor_feedfoeward,
         },
         .controller_setting_init_config = {
             .angle_feedback_source = MOTOR_FEED,
@@ -227,7 +484,7 @@ void GimbalInit()
             .close_loop_type       = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag    = MOTOR_DIRECTION_NORMAL,
             .feedback_reverse_flag = FEEDBACK_DIRECTION_NORMAL,
-            .feedforward_flag      = FEEDFORWARD_NONE,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             .mpc_type              = SELF_PID,
             .control_range = {
                 .P_max = 12.5,
@@ -247,24 +504,8 @@ void GimbalInit()
         },
         .motor_type = DM_Motor,
         .controller_param_init_config ={
-            .angle_PID = {
-                .Kp = 5,
-                .Ki = 0.1,
-                .Kd = 0.5,
-                .DeadBand = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit ,
-                .IntegralLimit = 3,
-                .MaxOut = 30,
-            },
-            .speed_PID = {
-                .Kp = 1,
-                .Ki = 0,
-                .Kd = 0,
-                .DeadBand = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit ,
-                .IntegralLimit = 0,
-                .MaxOut = 10,
-            },
+            .angle_PID = big_yaw_PID_para[OTHER_FEED].angle_PID,
+            .speed_PID = big_yaw_PID_para[OTHER_FEED].speed_PID,
             .speed_feedforward_ptr = &base_yaw_vel_feedforward,
         },
         .controller_setting_init_config ={
@@ -294,18 +535,7 @@ int32_t big_yaw_fetch_angle_single;
 // base_yaw_tilt_s base_yaw_tilt;
 uint8_t last_NUC_detect = 0;
 gimbal_mode_e last_gimbal_mode = GIMBAL_ZERO_FORCE;
-// base_yaw_tilt_s* GetBaseYawTilt(void)
-// {
-//     static float gimbal_yaw_pitch,gimbal_yaw_roll;
-//     static float gimbal_yaw_tilt_direction, gimbal_yaw_tilt_alpha;
-//     gimbal_yaw_pitch            =  - gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET] - (pitch_motor->measure.pos - PITCH_HORIZON_POS);
-//     gimbal_yaw_roll             = gimbal_IMU_data->output.INS_angle[INS_ROLL_ADDRESS_OFFSET];
-//     gimbal_yaw_tilt_direction   = atan2f(arm_sin_f32(gimbal_yaw_roll)*arm_cos_f32(gimbal_yaw_pitch), -arm_sin_f32(gimbal_yaw_pitch));
-//     gimbal_yaw_tilt_alpha       = atan2f(sqrtf(arm_sin_f32(gimbal_yaw_pitch)*arm_sin_f32(gimbal_yaw_pitch) + arm_sin_f32(gimbal_yaw_roll)*arm_sin_f32(gimbal_yaw_roll)*arm_cos_f32(gimbal_yaw_pitch)*arm_cos_f32(gimbal_yaw_pitch)), arm_cos_f32(gimbal_yaw_roll)*arm_cos_f32(gimbal_yaw_pitch));
-//     base_yaw_tilt.direction     = RAD_2_DEGREE * (gimbal_yaw_tilt_direction - (float)(yaw_motor->measure.ecd - YAW_BIG_YAW_ALIGN_ECD) * 2 * PI / 8192);
-//     base_yaw_tilt.alpha         = gimbal_yaw_tilt_alpha;
-//     return &base_yaw_tilt;
-// }
+
 
 /* 机器人云台控制核心任务,后续考虑只保留IMU控制,不再需要电机的反馈 */
 void GimbalTask()
@@ -319,7 +549,8 @@ void GimbalTask()
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
 
 #ifdef GIMBAL_BOARD
-    pitch_tor_feedforward_ori = 0.8 * tan(0.82 - abs(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]));
+    pitch_tor_feedforward_ori = 1.0f * cosf(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]);
+    roll_tor_feedfoeward = UpdateRollTorFeedforward();
     if(gimbal_cmd_recv.control_type == NUC_CONTROL)
     {
         pitch_vel_feedforward   = NUC_cmd.pitch_vel;
@@ -349,8 +580,6 @@ void GimbalTask()
             DJIMotorStop(yaw_motor);
             DMMotorStop(pitch_motor);
             DMMotorStop(roll_motor);
-            // DMMotorStop(big_yaw_motor);
-            // big_yaw_motor->motor_controller.angle_PID.Iout  = 0;
             yaw_motor->motor_controller.angle_PID.Iout      = 0;
             pitch_motor->motor_controller.angle_PID.Iout    = 0;
             pitch_motor->motor_controller.speed_PID.Iout    = 0;
@@ -358,11 +587,59 @@ void GimbalTask()
         //使用陀螺仪的反馈,底盘根据yaw电机的offset跟随云台或视觉模式采用
         case GIMBAL_GYRO_MODE:
         case GIMBAL_SEARCH_MODE:
+            if(last_gimbal_mode != gimbal_cmd_recv.gimbal_mode)
+            {
+                Iout_reset();
+                PID_para_set(OTHER_FEED);
+            }
             DJIMotorEnable(yaw_motor);
-            DMMotorEnable1(pitch_motor);
-            DMMotorStop(roll_motor);
+            DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+            DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
             DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处理好多圈和单圈
-            pitch_motor->motor_controller.pid_ref = gimbal_cmd_recv.pitch;
+
+            DMMotorEnable1(pitch_motor);
+            DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
+            DMMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
+            DMMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
+
+            DMMotorEnable1(roll_motor);
+            DMMotorChangeFeed(roll_motor, ANGLE_LOOP, MOTOR_FEED);
+            DMMotorChangeFeed(roll_motor, SPEED_LOOP, MOTOR_FEED);
+            DMMotorSetRef(roll_motor, gimbal_cmd_recv.roll);
+
+            // DJIMotorStop(yaw_motor);
+            // DMMotorStop(pitch_motor);
+            // DMMotorStop(roll_motor);
+            break;
+        case GIMBAL_HOLE:
+            if(last_gimbal_mode != GIMBAL_HOLE)
+            {
+                Iout_reset();
+                PID_para_set(MOTOR_FEED);
+            }
+            DJIMotorEnable(yaw_motor);
+            DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
+            DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
+            DJIMotorSetRef(yaw_motor,
+                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI +
+                            360.0f * roundf((yaw_motor->measure.total_angle -
+                                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI) / 360.0f));
+            
+            DMMotorEnable1(pitch_motor);
+            DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, MOTOR_FEED);
+            DMMotorChangeFeed(pitch_motor, SPEED_LOOP, MOTOR_FEED);
+            if(roll_motor->measure.pos < ROLL_PRE)
+                DMMotorSetRef(pitch_motor, PITCH_DOWN_POS);
+            else
+                DMMotorSetRef(pitch_motor, PITCH_HORIZON_POS);
+
+            DMMotorEnable1(roll_motor);
+            DMMotorChangeFeed(roll_motor, ANGLE_LOOP, MOTOR_FEED);
+            DMMotorChangeFeed(roll_motor, SPEED_LOOP, MOTOR_FEED);
+            DMMotorSetRef(roll_motor, gimbal_cmd_recv.roll);
+            // DJIMotorStop(yaw_motor);
+            // DMMotorStop(pitch_motor);
+            // DMMotorStop(roll_motor);
             break;
         default:
             break;
@@ -373,26 +650,29 @@ void GimbalTask()
     gimbal_feedback_data.gimbal_imu_data              = gimbal_IMU_data;
     gimbal_feedback_data.pitch_motor_pos              = pitch_motor->measure.pos;
     gimbal_feedback_data.yaw_ecd                      = yaw_motor->measure.ecd;
+    UpdateRollOk(gimbal_cmd_recv.gimbal_mode, roll_motor);
 #endif
 
 #ifdef CHASSIS_BOARD
+    UpdateHoleOk(gimbal_cmd_recv.gimbal_mode, big_yaw_motor);
+
     if(last_gimbal_mode != GIMBAL_SEARCH_MODE && gimbal_cmd_recv.gimbal_mode == GIMBAL_SEARCH_MODE)
         big_yaw_target = big_yaw_motor->measure.total_pos;
     if(gimbal_cmd_recv.gimbal_mode == GIMBAL_SEARCH_MODE)
     {
         if (SearchMotorIsOnline(big_yaw_motor)) {
-            big_yaw_target += 2.0f * 0.001f;
-            big_yaw_target += speed_measure.real_wz * 0.001f;
+            big_yaw_target -= 2.0f * 0.001f;
+            big_yaw_target -= speed_measure.real_wz * 0.001f;
         }
         big_yaw_kp = 10.0f;
     }
     else
     {
-        big_yaw_target = big_yaw_motor->measure.total_pos + 1 * comm_cmd_data.yaw_diff;
-        big_yaw_kp = 3.0f + (fabsf(comm_cmd_data.yaw_diff) > PI / 3.0f ? PI / 3.0f : fabsf(comm_cmd_data.yaw_diff)) / (PI / 3.0f) * 12.0f;
+        big_yaw_target = big_yaw_motor->measure.total_pos - comm_cmd_data.yaw_diff;
+        big_yaw_kp = 6.0f + (fabsf(comm_cmd_data.yaw_diff) > PI / 3.0f ? PI / 3.0f : fabsf(comm_cmd_data.yaw_diff)) / (PI / 3.0f) * 4.0f;
     }
 
-    base_yaw_vel_feedforward = speed_measure.real_wz;
+    base_yaw_vel_feedforward = -speed_measure.real_wz;
     // @todo:现在已不再需要电机反馈,实际上可以始终使用IMU的姿态数据来作为云台的反馈,yaw电机的offset只是用来跟随底盘
     // 根据控制模式进行电机反馈切换和过渡,视觉模式在robot_cmd模块就已经设置好,gimbal只看yaw_ref和pitch_ref
     switch (gimbal_cmd_recv.gimbal_mode) {
@@ -404,9 +684,29 @@ void GimbalTask()
         //使用陀螺仪的反馈,底盘根据yaw电机的offset跟随云台或视觉模式采用
         case GIMBAL_GYRO_MODE:
         case GIMBAL_SEARCH_MODE:
+            if(last_gimbal_mode != gimbal_cmd_recv.gimbal_mode)
+            {
+                Iout_reset();
+                PID_para_set(OTHER_FEED);
+                big_yaw_motor->motor_settings.feedforward_flag = SPEED_FEEDFORWARD;
+            }
             DMMotorEnable1(big_yaw_motor);
+            // DMMotorStop(big_yaw_motor);
             big_yaw_motor->motor_controller.angle_PID.Kp = big_yaw_kp;
             big_yaw_motor->motor_controller.pid_ref = big_yaw_target;
+            break;
+        case GIMBAL_HOLE:
+            if(last_gimbal_mode != GIMBAL_HOLE)
+            {
+                const float pos = big_yaw_motor->measure.total_pos;
+                Iout_reset();
+                PID_para_set(MOTOR_FEED);
+                big_yaw_motor->motor_settings.feedforward_flag = FEEDFORWARD_NONE;
+                // 进入过洞时锁定最近一圈的等效对齐位置。
+                DMMotorSetRef(big_yaw_motor, pos - remainderf(pos - BIG_YAW_CHASSIS_ALIGN_POS, PI2));
+            }
+            DMMotorEnable1(big_yaw_motor);
+            // DMMotorStop(big_yaw_motor);
             break;
         default:
             break;
