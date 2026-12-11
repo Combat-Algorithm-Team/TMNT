@@ -82,7 +82,7 @@ static ramp_t rotate_ramp;
 static float offset_angle;
 static float sin_theta, cos_theta;
 static float chassis_speed_direction;
-static volatile float chassis_offset_delay_s        = 0.4f;
+static volatile float chassis_offset_delay_s        = 0.0f;
 static volatile float chassis_offset_ff_limit_deg   = 90.0f;
 static volatile float chassis_offset_ff_min_speed   = 100.0f;
 static volatile float chassis_offset_ff_full_speed  = CHASSIS_HIGH_SPEED * 2.0f;
