@@ -35,8 +35,6 @@ float pitch_vel_feedforward = 0;
 float yaw_vel_feedforward = 0;
 float yaw_tor_feedforward = 0;
 float roll_tor_feedfoeward = 0;
-static float roll_imu_angle_feedback = 0.0f;
-static float roll_imu_speed_feedback = 0.0f;
 volatile static float yaw_tor_k = 60.0f;
 extern  NUC_cmd_t NUC_cmd;
 extern chassis_speed_measure_t speed_measure;
@@ -62,7 +60,7 @@ Motor_PID_Para_s yaw_PID_para[2] =
             .Kd            = 0,//5, // 30
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement | PID_OutputFilter,
             .IntegralLimit = 3000,
-            .MaxOut        = 3000, // 20000
+            .MaxOut        = 10000, // 20000
         }
     },
     {//1:OTHER_FEED
@@ -140,7 +138,7 @@ Motor_PID_Para_s roll_PID_para[2] =
             .DeadBand      = 0,
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
             .IntegralLimit = 1,
-            .MaxOut        = 3,
+            .MaxOut        = 1,
         },
         .speed_PID = {
             .Kp            = 15,
@@ -154,190 +152,25 @@ Motor_PID_Para_s roll_PID_para[2] =
     },
     {//1:OTHER_FEED
         .angle_PID = {
-            .Kp            = 8,
+            .Kp            = 15,
             .Ki            = 0.0,
             .Kd            = 0.01,
             .DeadBand      = 0,
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
             .IntegralLimit = 0.5,
-            .MaxOut        = ROLL_IMU_SPEED_LIMIT,
+            .MaxOut        = 0,
         },
         .speed_PID = {
-            .Kp            = 5,
+            .Kp            = 25,
             .Ki            = 0,
             .Kd            = 0.03,
             .DeadBand      = 0,
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
             .IntegralLimit = 0.5,
-            .MaxOut        = ROLL_IMU_TORQUE_LIMIT,
+            .MaxOut        = 0,
         }
     }
 };
-
-typedef enum {
-    ROLL_SWITCH_IDLE = 0,
-    ROLL_SWITCH_WAIT_ZERO_OUTPUT,
-    ROLL_SWITCH_APPLY_CONFIG,
-    ROLL_SWITCH_ENABLE,
-} roll_switch_state_e;
-
-static roll_switch_state_e roll_switch_state = ROLL_SWITCH_IDLE;
-static Feedback_Source_e roll_requested_feedback = MOTOR_FEED;
-static Feedback_Source_e roll_active_feedback = MOTOR_FEED;
-static uint8_t roll_feedback_initialized = 0U;
-static uint16_t roll_imu_valid_cycles = 0U;
-static float roll_control_ref = ROLL_UP;
-static uint32_t roll_ref_dwt_cnt = 0U;
-
-static void RollPIDParaSet(Feedback_Source_e feed_type)
-{
-    roll_motor->motor_controller.angle_PID.Kp            = roll_PID_para[feed_type].angle_PID.Kp;
-    roll_motor->motor_controller.angle_PID.Ki            = roll_PID_para[feed_type].angle_PID.Ki;
-    roll_motor->motor_controller.angle_PID.Kd            = roll_PID_para[feed_type].angle_PID.Kd;
-    roll_motor->motor_controller.angle_PID.MaxOut        = roll_PID_para[feed_type].angle_PID.MaxOut;
-    roll_motor->motor_controller.angle_PID.DeadBand      = roll_PID_para[feed_type].angle_PID.DeadBand;
-    roll_motor->motor_controller.angle_PID.Improve       = roll_PID_para[feed_type].angle_PID.Improve;
-    roll_motor->motor_controller.angle_PID.IntegralLimit = roll_PID_para[feed_type].angle_PID.IntegralLimit;
-
-    roll_motor->motor_controller.speed_PID.Kp            = roll_PID_para[feed_type].speed_PID.Kp;
-    roll_motor->motor_controller.speed_PID.Ki            = roll_PID_para[feed_type].speed_PID.Ki;
-    roll_motor->motor_controller.speed_PID.Kd            = roll_PID_para[feed_type].speed_PID.Kd;
-    roll_motor->motor_controller.speed_PID.MaxOut        = roll_PID_para[feed_type].speed_PID.MaxOut;
-    roll_motor->motor_controller.speed_PID.DeadBand      = roll_PID_para[feed_type].speed_PID.DeadBand;
-    roll_motor->motor_controller.speed_PID.Improve       = roll_PID_para[feed_type].speed_PID.Improve;
-    roll_motor->motor_controller.speed_PID.IntegralLimit = roll_PID_para[feed_type].speed_PID.IntegralLimit;
-}
-
-static float RollGetAngleFeedback(Feedback_Source_e feed_type)
-{
-    if (feed_type == OTHER_FEED)
-        return *roll_motor->motor_controller.other_angle_feedback_ptr;
-    return roll_motor->measure.total_pos;
-}
-
-static float RollGetSpeedFeedback(Feedback_Source_e feed_type)
-{
-    if (feed_type == OTHER_FEED)
-        return *roll_motor->motor_controller.other_speed_feedback_ptr;
-    return roll_motor->measure.vel;
-}
-
-static void RollPrimePID(PIDInstance *pid, float measure, float ref)
-{
-    pid->Measure      = measure;
-    pid->Last_Measure = measure;
-    pid->Ref          = ref;
-    pid->Err          = ref - measure;
-    pid->Last_Err     = pid->Err;
-    pid->Last_ITerm   = 0.0f;
-    pid->Pout         = 0.0f;
-    pid->Iout         = 0.0f;
-    pid->Dout         = 0.0f;
-    pid->ITerm        = 0.0f;
-    pid->Output       = 0.0f;
-    pid->Last_Output  = 0.0f;
-    pid->Last_Dout    = 0.0f;
-    pid->dt           = 0.0f;
-    pid->ERRORHandler.ERRORCount = 0U;
-    pid->ERRORHandler.ERRORType  = PID_ERROR_NONE;
-    DWT_GetDeltaT(&pid->DWT_CNT);
-}
-
-static uint8_t RollIMUIsReady(void)
-{
-    const float angle = gimbal_IMU_data->output.INS_angle[INS_ROLL_ADDRESS_OFFSET];
-    const float speed = gimbal_IMU_data->INS_data.INS_gyro[INS_ROLL_ADDRESS_OFFSET];
-    const uint8_t valid = isfinite(angle) && isfinite(speed) &&
-                          gimbal_IMU_data->timing_time > 0.0f;
-
-    if (valid) {
-        if (roll_imu_valid_cycles < ROLL_IMU_READY_CYCLES)
-            ++roll_imu_valid_cycles;
-    } else {
-        roll_imu_valid_cycles = 0U;
-    }
-
-    return roll_imu_valid_cycles >= ROLL_IMU_READY_CYCLES;
-}
-
-static void RollStopAndInvalidate(void)
-{
-    DMMotorStop(roll_motor);
-    roll_feedback_initialized = 0U;
-    roll_switch_state = ROLL_SWITCH_IDLE;
-}
-
-static uint8_t RollFeedbackSwitchTask(Feedback_Source_e feed_type)
-{
-    float angle_measure;
-    float speed_measure;
-
-    if (roll_feedback_initialized &&
-        roll_active_feedback == feed_type &&
-        roll_switch_state == ROLL_SWITCH_IDLE)
-        return 1U;
-
-    if (roll_switch_state == ROLL_SWITCH_IDLE || roll_requested_feedback != feed_type) {
-        DMMotorStop(roll_motor);
-        roll_requested_feedback = feed_type;
-        roll_switch_state = ROLL_SWITCH_WAIT_ZERO_OUTPUT;
-        return 0U;
-    }
-
-    if (roll_switch_state == ROLL_SWITCH_WAIT_ZERO_OUTPUT) {
-        DMMotorStop(roll_motor);
-        roll_switch_state = ROLL_SWITCH_APPLY_CONFIG;
-        return 0U;
-    }
-
-    if (roll_switch_state == ROLL_SWITCH_APPLY_CONFIG) {
-        DMMotorStop(roll_motor);
-        RollPIDParaSet(feed_type);
-        DMMotorChangeFeed(roll_motor, ANGLE_LOOP, feed_type);
-        DMMotorChangeFeed(roll_motor, SPEED_LOOP, feed_type);
-
-        angle_measure = RollGetAngleFeedback(feed_type);
-        speed_measure = RollGetSpeedFeedback(feed_type);
-        if (!isfinite(angle_measure) || !isfinite(speed_measure)) {
-            RollStopAndInvalidate();
-            return 0U;
-        }
-        roll_control_ref = angle_measure;
-        DMMotorSetRef(roll_motor, roll_control_ref);
-        RollPrimePID(&roll_motor->motor_controller.angle_PID, angle_measure, roll_control_ref);
-        RollPrimePID(&roll_motor->motor_controller.speed_PID, speed_measure, 0.0f);
-        DWT_GetDeltaT(&roll_ref_dwt_cnt);
-
-        roll_switch_state = ROLL_SWITCH_ENABLE;
-        return 0U;
-    }
-
-    DMMotorEnable1(roll_motor);
-    roll_active_feedback = feed_type;
-    roll_feedback_initialized = 1U;
-    roll_switch_state = ROLL_SWITCH_IDLE;
-    return 0U;
-}
-
-static void RollSetIMUHorizontalRef(void)
-{
-    float dt = DWT_GetDeltaT(&roll_ref_dwt_cnt);
-    float delta;
-    float max_step;
-
-    if (dt <= 0.0f || dt > 0.02f)
-        dt = 0.001f;
-
-    delta = ROLL_IMU_HORIZONTAL_REF - roll_control_ref;
-    max_step = ROLL_IMU_SPEED_LIMIT * dt;
-    if (delta > max_step)
-        delta = max_step;
-    else if (delta < -max_step)
-        delta = -max_step;
-
-    roll_control_ref += delta;
-    DMMotorSetRef(roll_motor, roll_control_ref);
-}
 
 static void Iout_reset()
 {
@@ -345,6 +178,8 @@ static void Iout_reset()
     yaw_motor->motor_controller.speed_PID.Iout      = 0;
     pitch_motor->motor_controller.angle_PID.Iout    = 0;
     pitch_motor->motor_controller.speed_PID.Iout    = 0;
+    roll_motor->motor_controller.angle_PID.Iout     = 0;
+    roll_motor->motor_controller.speed_PID.Iout     = 0;
 }
 
 static void PID_para_set(Feedback_Source_e feed_type)
@@ -380,25 +215,30 @@ static void PID_para_set(Feedback_Source_e feed_type)
     pitch_motor->motor_controller.speed_PID.DeadBand      = pitch_PID_para[feed_type].speed_PID.DeadBand;
     pitch_motor->motor_controller.speed_PID.Improve       = pitch_PID_para[feed_type].speed_PID.Improve;
     pitch_motor->motor_controller.speed_PID.IntegralLimit = pitch_PID_para[feed_type].speed_PID.IntegralLimit;
+    pitch_motor->motor_settings.feedforward_flag =
+        (feed_type == MOTOR_FEED) ? FEEDFORWARD_NONE : CURRENT_FEEDFORWARD;
 
+    roll_motor->motor_controller.angle_PID.Kp            = roll_PID_para[MOTOR_FEED].angle_PID.Kp;
+    roll_motor->motor_controller.angle_PID.Ki            = roll_PID_para[MOTOR_FEED].angle_PID.Ki;
+    roll_motor->motor_controller.angle_PID.Kd            = roll_PID_para[MOTOR_FEED].angle_PID.Kd;
+    roll_motor->motor_controller.angle_PID.MaxOut        = roll_PID_para[MOTOR_FEED].angle_PID.MaxOut;
+    roll_motor->motor_controller.angle_PID.DeadBand      = roll_PID_para[MOTOR_FEED].angle_PID.DeadBand;
+    roll_motor->motor_controller.angle_PID.Improve       = roll_PID_para[MOTOR_FEED].angle_PID.Improve;
+    roll_motor->motor_controller.angle_PID.IntegralLimit = roll_PID_para[MOTOR_FEED].angle_PID.IntegralLimit;
+
+    roll_motor->motor_controller.speed_PID.Kp            = roll_PID_para[MOTOR_FEED].speed_PID.Kp;
+    roll_motor->motor_controller.speed_PID.Ki            = roll_PID_para[MOTOR_FEED].speed_PID.Ki;
+    roll_motor->motor_controller.speed_PID.Kd            = roll_PID_para[MOTOR_FEED].speed_PID.Kd;
+    roll_motor->motor_controller.speed_PID.MaxOut        = roll_PID_para[MOTOR_FEED].speed_PID.MaxOut;
+    roll_motor->motor_controller.speed_PID.DeadBand      = roll_PID_para[MOTOR_FEED].speed_PID.DeadBand;
+    roll_motor->motor_controller.speed_PID.Improve       = roll_PID_para[MOTOR_FEED].speed_PID.Improve;
+    roll_motor->motor_controller.speed_PID.IntegralLimit = roll_PID_para[MOTOR_FEED].speed_PID.IntegralLimit;
 }
 
 static void UpdateRollOk(gimbal_mode_e mode, const DMMotorInstance *motor)
 {
-    static uint16_t stable_cycles = 0U;
-    const uint8_t position_ok =
-        fabsf(motor->measure.total_pos - ROLL_UP) <= ROLL_OK_POSITION_TOLERANCE;
-    const uint8_t speed_ok =
-        fabsf(motor->measure.vel) <= ROLL_OK_SPEED_TOLERANCE;
-
-    if (mode == GIMBAL_HOLE && position_ok && speed_ok) {
-        if (stable_cycles < ROLL_OK_CONFIRM_CYCLES)
-            ++stable_cycles;
-    } else {
-        stable_cycles = 0U;
-    }
-
-    gimbal_feedback_data.roll_ok = stable_cycles >= ROLL_OK_CONFIRM_CYCLES;
+    gimbal_feedback_data.roll_ok =
+        (mode == GIMBAL_HOLE && motor->measure.total_pos > ROLL_OK_THRESHOLD_RAD);
 }
 
 static float UpdateRollTorFeedforward()
@@ -551,7 +391,7 @@ void GimbalInit()
     //YAW
     Motor_Init_Config_s yaw_config = {
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id      = 1,
         },
         .controller_param_init_config = {
@@ -583,7 +423,7 @@ void GimbalInit()
 
     Motor_Init_Config_s pitch_motor_config = {//DM4310
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x02,
             .rx_id = 0x12,
         },
@@ -612,9 +452,9 @@ void GimbalInit()
             .close_loop_type       = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag    = MOTOR_DIRECTION_NORMAL,
             .feedback_reverse_flag = FEEDBACK_DIRECTION_NORMAL,
-            .feedforward_flag      = FEEDFORWARD_NONE,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             .mpc_type              = SELF_PID,
-            // .feedforward_flag      = CURRENT_FEEDFORWARD,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             // .mpc_type              = MPC_SPEED_PARALLEL,
             .control_range = {
                 .P_max = 12.5,
@@ -627,7 +467,7 @@ void GimbalInit()
 
     Motor_Init_Config_s roll_motor_config = {//DM4340
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x01,
             .rx_id = 0x11,
         },
@@ -635,8 +475,6 @@ void GimbalInit()
         .controller_param_init_config = {
             .angle_PID = roll_PID_para[MOTOR_FEED].angle_PID,
             .speed_PID = roll_PID_para[MOTOR_FEED].speed_PID,
-            .other_angle_feedback_ptr = &roll_imu_angle_feedback,
-            .other_speed_feedback_ptr = &roll_imu_speed_feedback,
             .current_feedforward_ptr = &roll_tor_feedfoeward,
         },
         .controller_setting_init_config = {
@@ -656,7 +494,6 @@ void GimbalInit()
         },
     };
     roll_motor = DMMotorInit(&roll_motor_config);
-    DMMotorSetPositionLimit(roll_motor, ROLL_DOEN_LIMIT, ROLL_UP_LIMIT);
 #endif
 #ifdef CHASSIS_BOARD
     Motor_Init_Config_s big_yaw_motor_config = {//DM6006
@@ -712,13 +549,8 @@ void GimbalTask()
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
 
 #ifdef GIMBAL_BOARD
-    // Roll电机位置增大时IMU Roll角减小，因此仅将Roll的IMU反馈取反。
-    // 编码器反馈保持原方向，避免影响过洞模式。
-    roll_imu_angle_feedback = -gimbal_IMU_data->output.INS_angle[INS_ROLL_ADDRESS_OFFSET];
-    roll_imu_speed_feedback = -gimbal_IMU_data->INS_data.INS_gyro[INS_ROLL_ADDRESS_OFFSET];
-    pitch_tor_feedforward_ori = 0.8 * tan(0.82 - abs(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]));
+    pitch_tor_feedforward_ori = 1.0f * cosf(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]);
     roll_tor_feedfoeward = UpdateRollTorFeedforward();
-    const uint8_t roll_imu_ready = RollIMUIsReady();
     if(gimbal_cmd_recv.control_type == NUC_CONTROL)
     {
         pitch_vel_feedforward   = NUC_cmd.pitch_vel;
@@ -747,7 +579,7 @@ void GimbalTask()
         case GIMBAL_ZERO_FORCE:
             DJIMotorStop(yaw_motor);
             DMMotorStop(pitch_motor);
-            RollStopAndInvalidate();
+            DMMotorStop(roll_motor);
             yaw_motor->motor_controller.angle_PID.Iout      = 0;
             pitch_motor->motor_controller.angle_PID.Iout    = 0;
             pitch_motor->motor_controller.speed_PID.Iout    = 0;
@@ -770,12 +602,10 @@ void GimbalTask()
             DMMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
             DMMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
 
-            if (roll_imu_ready) {
-                if (RollFeedbackSwitchTask(OTHER_FEED))
-                    RollSetIMUHorizontalRef();
-            } else {
-                RollStopAndInvalidate();
-            }
+            DMMotorEnable1(roll_motor);
+            DMMotorChangeFeed(roll_motor, ANGLE_LOOP, MOTOR_FEED);
+            DMMotorChangeFeed(roll_motor, SPEED_LOOP, MOTOR_FEED);
+            DMMotorSetRef(roll_motor, gimbal_cmd_recv.roll);
 
             // DJIMotorStop(yaw_motor);
             // DMMotorStop(pitch_motor);
@@ -790,7 +620,10 @@ void GimbalTask()
             DJIMotorEnable(yaw_motor);
             DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
             DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
-            DJIMotorSetRef(yaw_motor, YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI);
+            DJIMotorSetRef(yaw_motor,
+                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI +
+                            360.0f * roundf((yaw_motor->measure.total_angle -
+                                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI) / 360.0f));
             
             DMMotorEnable1(pitch_motor);
             DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, MOTOR_FEED);
@@ -800,8 +633,10 @@ void GimbalTask()
             else
                 DMMotorSetRef(pitch_motor, PITCH_HORIZON_POS);
 
-            if (RollFeedbackSwitchTask(MOTOR_FEED))
-                DMMotorSetRef(roll_motor, gimbal_cmd_recv.roll);
+            DMMotorEnable1(roll_motor);
+            DMMotorChangeFeed(roll_motor, ANGLE_LOOP, MOTOR_FEED);
+            DMMotorChangeFeed(roll_motor, SPEED_LOOP, MOTOR_FEED);
+            DMMotorSetRef(roll_motor, gimbal_cmd_recv.roll);
             // DJIMotorStop(yaw_motor);
             // DMMotorStop(pitch_motor);
             // DMMotorStop(roll_motor);

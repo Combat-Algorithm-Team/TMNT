@@ -28,8 +28,7 @@
 #define SEND_DATA_SIZE    sizeof(vision_send_t)
 #define RECEIVE_DATA_SIZE sizeof(vision_receive_t)
 #define NAVIGATION_RECEIVE_DATA_SIZE sizeof(navigation_receive_t)
-#define SITUATION_ALPHA_SIZE sizeof(situation_alpha_t)
-#define SITUATION_BETA_SIZE sizeof(situation_beta_t)
+#define REFEREE_SEND_DATA_SIZE sizeof(referee_send_t)
 
 #define FRAME_HEADER    0X5A
 #define FRAME_END		0X55
@@ -133,54 +132,16 @@ typedef struct
 typedef struct
 {
 	uint8_t head;
-	uint8_t cmdid;
+	uint8_t cmdid; // 0x04：裁判数据帧
 	float DWT_stamp;
 
-	uint8_t game_progress;
-  	uint16_t stage_remain_time;
-	uint32_t event_data;
-	uint16_t current_hp;
-  	uint16_t maximum_hp;
-  	uint8_t armor_id;
-  	uint8_t hp_deduction_reason;
-  	uint8_t disengaged_state;
-  	uint8_t current_state;
-  	uint8_t ally_power_rune_state; 
-	uint16_t projectile_allowance_17mm;
-	uint32_t rfid_status;
+	uint16_t referee_cmdid; // 偏移6：原始裁判cmdid，小端
+	uint8_t data[40]; // 偏移8：原始数据段，0x020B完整40字节，其余尾部补零
 
-	uint8_t reserve[33];
+	uint8_t reserve[13];
 	uint8_t end;
-	uint16_t check_sum;
-}situation_alpha_t;
-
-typedef struct
-{
-	uint8_t head;
-	uint8_t cmdid;
-	float DWT_stamp;
-
-	float init_sentry_position_x;
-  	float init_sentry_position_y;
-  	float hero_x;
-  	float hero_y;
-  	float engineer_x;
-  	float engineer_y;
-  	float standard_3_x;
-  	float standard_3_y;
-  	float standard_4_x;
-  	float standard_4_y;
-	uint16_t ally_1_robot_HP;
-    uint16_t ally_2_robot_HP;
-    uint16_t ally_3_robot_HP;
-    uint16_t ally_4_robot_HP;
-	uint16_t ally_outpost_HP;
-    uint16_t ally_base_HP;
-
-	uint8_t reserve[3];
-	uint8_t end;
-	uint16_t check_sum;
-}situation_beta_t;
+	uint16_t check_sum; // 前62字节累加和，小端
+}referee_send_t;
 #pragma pack() // 开启字节对齐,结束前面的#pragma pack(1)
 
 
@@ -190,5 +151,5 @@ void NUC_init(void);
 // void daemon_NUC();
 void NUC_offline();
 // void Decision_Tree();
-void USB_Decode(uint16_t len);
+void USB_Decode(void);
 #endif

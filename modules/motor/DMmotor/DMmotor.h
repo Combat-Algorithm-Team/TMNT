@@ -68,9 +68,6 @@ typedef struct
     float next_probe_ms;
     uint8_t offline_log_flag;
     uint32_t probe_send_count;
-    uint8_t position_limit_enabled;
-    float position_min;
-    float position_max;
 } DMMotorInstance;
 
 // 电机回传信息结构体
@@ -94,15 +91,6 @@ void DMMotorSetRef(DMMotorInstance *motor, float ref);
  * @note 使用OTHER_FEED前,需在初始化时设置对应的外部反馈数据指针
  */
 void DMMotorChangeFeed(DMMotorInstance *motor, Closeloop_Type_e loop, Feedback_Source_e type);
-
-/**
- * @brief 设置电机位置软限位，达到限位后仅禁止继续向外输出力矩
- *
- * @param motor 电机实例
- * @param min_position 最小位置，单位rad
- * @param max_position 最大位置，单位rad
- */
-void DMMotorSetPositionLimit(DMMotorInstance *motor, float min_position, float max_position);
 
 void DMMotorEnableMode(DMMotorInstance *motor);
 void DMMotorSetTorque(DMMotorInstance *motor, float torque); // 设置力矩

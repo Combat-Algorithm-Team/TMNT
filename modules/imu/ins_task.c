@@ -51,7 +51,7 @@ INS_Instance *INS_Init(BMI088Instance *bmi088)
 
     BMI088_Data_t raw_data;
     BMI088Acquire(bmi088, &raw_data);
-    imu_cali_slove(INSinstance->INS_data.INS_gyro, INSinstance->INS_data.INS_accel, INSinstance->INS_data.INS_mag, &raw_data);
+    imu_cali_slove(INS->INS_data.INS_gyro, INS->INS_data.INS_accel, INS->INS_data.INS_mag, &raw_data);
 //    AHRS_init(INSinstance->INS_data.INS_quat, INSinstance->INS_data.INS_accel, INSinstance->INS_data.INS_mag);
     // 赋值四元数初值
     INSinstance->INS_data.INS_quat[0] = 1;
