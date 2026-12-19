@@ -82,7 +82,7 @@ static ramp_t rotate_ramp;
 static float offset_angle;
 static float sin_theta, cos_theta;
 static float chassis_speed_direction;
-static volatile float chassis_offset_delay_s        = 0.0f;
+static volatile float chassis_offset_delay_s        = 0.025f;
 static volatile float chassis_offset_ff_limit_deg   = 90.0f;
 static volatile float chassis_offset_ff_min_speed   = 100.0f;
 static volatile float chassis_offset_ff_full_speed  = CHASSIS_HIGH_SPEED * 2.0f;
@@ -509,9 +509,7 @@ static void SpeedUnitsConvert()
 
 static void ChassisAccelerationPlan()
 {
-    float current_speed     = sqrtf(speed_measure.real_vx * speed_measure.real_vx + speed_measure.real_vy * speed_measure.real_vy);
-    float acceleration_limit = CHASSIS_ACCELERATION_LOW_LIMIT;
-    float max_delta_speed;
+    const float max_delta_speed = 150.0f; // 目标与实测平移速度的最大矢量差，单位 mm/s
     float target_vx         = chassis_vx;
     float target_vy         = chassis_vy;
     float delta_vx          = target_vx - speed_measure.real_vx;
@@ -519,15 +517,6 @@ static void ChassisAccelerationPlan()
     float delta_speed       = sqrtf(delta_vx * delta_vx + delta_vy * delta_vy);
     if(comm_cmd_data.terrain_state == TERRAIN_BUMP)
         return;
-    if (current_speed >= CHASSIS_HIGH_SPEED) {
-        acceleration_limit = CHASSIS_ACCELERATION_HIGH_LIMIT;
-    } else if (current_speed > 0.000001f && CHASSIS_HIGH_SPEED > 0.000001f) {
-        acceleration_limit = CHASSIS_ACCELERATION_LOW_LIMIT +
-                             (CHASSIS_ACCELERATION_HIGH_LIMIT - CHASSIS_ACCELERATION_LOW_LIMIT) *
-                             current_speed / CHASSIS_HIGH_SPEED;
-    }
-
-    max_delta_speed = acceleration_limit * 0.001f;
 
     if (delta_speed > max_delta_speed && delta_speed > 0.000001f) {
         float scale = max_delta_speed / delta_speed;

@@ -35,7 +35,7 @@ float pitch_vel_feedforward = 0;
 float yaw_vel_feedforward = 0;
 float yaw_tor_feedforward = 0;
 float roll_tor_feedfoeward = 0;
-volatile static float yaw_tor_k = 60.0f;
+volatile static float yaw_tor_k = 20.0f;
 extern  NUC_cmd_t NUC_cmd;
 extern chassis_speed_measure_t speed_measure;
 
@@ -65,7 +65,7 @@ Motor_PID_Para_s yaw_PID_para[2] =
     },
     {//1:OTHER_FEED
         .angle_PID = {
-            .Kp             = 1,//12, // 0.24, // 0.31, // 0.45
+            .Kp             = 2,//12, // 0.24, // 0.31, // 0.45
             .Ki             = 0.0f,
             .Kd             = 0,//0.02,//0.01,
             .DeadBand       = 0.0f,
@@ -669,7 +669,7 @@ void GimbalTask()
     else
     {
         big_yaw_target = big_yaw_motor->measure.total_pos - comm_cmd_data.yaw_diff;
-        big_yaw_kp = 5.0f + (fabsf(comm_cmd_data.yaw_diff) > PI / 3.0f ? PI / 3.0f : fabsf(comm_cmd_data.yaw_diff)) / (PI / 3.0f) * 5.0f;
+        big_yaw_kp = 7.0f + (fabsf(comm_cmd_data.yaw_diff) > PI / 3.0f ? PI / 3.0f : fabsf(comm_cmd_data.yaw_diff)) / (PI / 3.0f) * 3.0f;
     }
 
     base_yaw_vel_feedforward = -speed_measure.real_wz;

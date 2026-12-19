@@ -397,6 +397,49 @@ uint16_t hole2GyroFlag = 0;
 gimbal_mode_e lastGimbalMode = GIMBAL_ZERO_FORCE;
 hole_state_e holeState = HOLE_NORMAL;
 
+static void UpdateHoleTransition(void)
+{
+    if(holeState == HOLE_GYRO2HOLE_PRE && comm_upload_data.HOLE_OK)
+        holeState = HOLE_ENABLE;
+    if(holeState == HOLE_HOLE2GYRO_PRE && gimbal_fetch_data.roll_ok)
+    {
+        holeState = HOLE_NORMAL;
+        yaw_control = gimbal_fetch_data.gimbal_imu_data->output.INS_angle_deg[INS_YAW_ADDRESS_OFFSET];
+    }
+}
+
+static void NavigationRollControl(void)
+{
+    if(NUC_cmd.roll_status == 1)
+    {
+        if(holeState == HOLE_NORMAL)
+            holeState = HOLE_GYRO2HOLE_PRE;
+        else if(holeState == HOLE_HOLE2GYRO_PRE)
+            holeState = HOLE_ENABLE;
+    }
+    else
+    {
+        if(holeState == HOLE_GYRO2HOLE_PRE)
+            holeState = HOLE_NORMAL;
+        else if(holeState == HOLE_ENABLE)
+            holeState = HOLE_HOLE2GYRO_PRE;
+    }
+
+    UpdateHoleTransition();
+    if(holeState == HOLE_NORMAL) return;
+
+    chassis_cmd_send.chassis_rotate_speed = 0;
+    if(holeState == HOLE_GYRO2HOLE_PRE)
+    {
+        chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+        return;
+    }
+    chassis_cmd_send.chassis_mode = CHASSIS_HOLE;
+    gimbal_cmd_send.control_type = NUC_NORMAL;
+    gimbal_cmd_send.gimbal_mode = GIMBAL_HOLE;
+    gimbal_cmd_send.roll = holeState == HOLE_ENABLE ? ROLL_DOWN : ROLL_UP;
+}
+
 /**
  * @brief 控制输入为遥控器(调试时)的模式和控制量设置
  *
@@ -414,8 +457,6 @@ static void RemoteControlSet()
     // }
     if(WFLY_data[TEMP].state_SE != SWITCH_DOWN)
     {
-        // 上位机相关模式使用正常姿态，不进入过洞流程。
-        holeState = HOLE_NORMAL;
         gyro2HoleFlag = 0;
         hole2GyroFlag = 0;
         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
@@ -510,15 +551,7 @@ static void RemoteControlSet()
                 holeState = HOLE_HOLE2GYRO_PRE;
             }
         }
-        if(holeState == HOLE_GYRO2HOLE_PRE && comm_upload_data.HOLE_OK)
-        {
-            holeState = HOLE_ENABLE;
-        }
-        if(holeState == HOLE_HOLE2GYRO_PRE && gimbal_fetch_data.roll_ok)
-        {
-            holeState = HOLE_NORMAL;
-            yaw_control = gimbal_fetch_data.gimbal_imu_data->output.INS_angle_deg[INS_YAW_ADDRESS_OFFSET];
-        }
+        UpdateHoleTransition();
         switch(holeState)
         {
             case HOLE_NORMAL:
@@ -671,6 +704,11 @@ static void RemoteControlSet()
                 break;
         }
     }
+    // 比赛和导航调试接受导航指令，手动过洞仍由 SB 控制。
+    if(chassis_cmd_send.control_type == NUC_CONTROL)
+        NavigationRollControl();
+    else if(WFLY_data[TEMP].state_SE != SWITCH_DOWN)
+        holeState = HOLE_NORMAL;
     if(gyro2HoleFlag > 0) gyro2HoleFlag --;
     if(hole2GyroFlag > 0) hole2GyroFlag --;
     rc_daemon_instance->temp_count--;

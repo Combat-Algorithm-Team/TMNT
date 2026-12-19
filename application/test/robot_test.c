@@ -6,6 +6,7 @@
 #include "shoot.h"
 #include "dji_motor.h"
 #include "DMmotor.h"
+#include <math.h>
 #include "rm_referee.h"
 #include "general_def.h"
 #include "SolveTrajectory.h"
@@ -36,6 +37,7 @@ uint8_t Check_Sum_8(uint8_t* Data ,uint8_t Count);
 uint16_t Check_Sum_16(uint8_t* Data ,uint8_t Count);
 void EularAngleToQuaternion(float Y, float P, float R, float *q);
 float GetYawDiff(void);
+static uint8_t GetRollStatus(void);
 // static Publisher_t* NUC_pub;
 extern INS_Instance *INS;
 USART_Init_Config_s NUC_Init_Config;
@@ -53,6 +55,7 @@ USB_Init_Config_s USB_conf = {.rx_cbk = USB_Decode};
 extern uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 extern DJIMotorInstance *yaw_motor;
 extern DMMotorInstance *pitch_motor;
+extern DMMotorInstance *roll_motor;
 
 void NUC_offline()   //离线处理
 {																																																					
@@ -122,7 +125,7 @@ void USB_Decode(void)
 				NUC_cmd.navi_time_stamp	= Navigation_Receive.time_stamp;
 				NUC_cmd.vx 				= -Navigation_Receive.vy;
 				NUC_cmd.vy 				= Navigation_Receive.vx;
-				NUC_cmd.base_yaw		= Navigation_Receive.base_yaw;
+				NUC_cmd.roll_status		= Navigation_Receive.roll_status;
 				NUC_cmd.scanMode		= Navigation_Receive.scanmode;
 				NUC_cmd.rotateMode		= Navigation_Receive.chassis_status;
 				NUC_cmd.sentry_status	= Navigation_Receive.sentry_status;
@@ -216,7 +219,7 @@ void NUC_Send_Data(){
 	static uint8_t referee_send_count = 0;
 
 	Vision_Send.DWT_stamp 		= DWT_GetTimeline_ms();
-	Vision_Send.enemy_color = NUC_cmd.scanMode;
+	Vision_Send.mode = NUC_cmd.scanMode;
 	EularAngleToQuaternion(INS->output.INS_angle[2], -INS->output.INS_angle[1], INS->output.INS_angle[0],quat_tran);
 	memcpy(Vision_Send.quat,quat_tran,16);
 	Vision_Send.pitch 			= INS->output.INS_angle[1];
@@ -226,6 +229,7 @@ void NUC_Send_Data(){
 	Vision_Send.Yaw_diff 		= GetYawDiff();
 	Vision_Send.bullet_speed 	= referee_info.ShootData.initial_speed;
 	Vision_Send.load_count		= load_count;
+	Vision_Send.roll_status		= GetRollStatus();
 	Vision_Send.check_sum 		= Check_Sum_16(&Vision_Send.head,sizeof(vision_send_t)-2);
 	
 	if (NUC_send_count == 0)
@@ -319,6 +323,18 @@ uint16_t Check_Sum_16(uint8_t* Data ,uint8_t Count)
 	for(uint8_t i = 0; i < Count; i++)
 		check_sum += Data[i];
 	return check_sum;
+}
+
+static uint8_t GetRollStatus(void)
+{
+    const float tolerance = 0.05236f; // 约 3°，仅用于上行到位判断
+    float pos = roll_motor->measure.total_pos;
+
+    if(fabsf(pos - ROLL_UP) <= tolerance)
+        return 0;
+    if(fabsf(pos - ROLL_DOWN) <= tolerance)
+        return 1;
+    return 2;
 }
 
 float GetYawDiff(void)
