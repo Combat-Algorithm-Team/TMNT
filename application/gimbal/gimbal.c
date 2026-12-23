@@ -35,7 +35,7 @@ float pitch_vel_feedforward = 0;
 float yaw_vel_feedforward = 0;
 float yaw_tor_feedforward = 0;
 float roll_tor_feedfoeward = 0;
-volatile static float yaw_tor_k = 60.0f;
+volatile static float yaw_tor_k = 20.0f;
 extern  NUC_cmd_t NUC_cmd;
 extern chassis_speed_measure_t speed_measure;
 
@@ -60,12 +60,12 @@ Motor_PID_Para_s yaw_PID_para[2] =
             .Kd            = 0,//5, // 30
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit ,//| PID_Derivative_On_Measurement | PID_OutputFilter,
             .IntegralLimit = 3000,
-            .MaxOut        = 3000, // 20000
+            .MaxOut        = 10000, // 20000
         }
     },
     {//1:OTHER_FEED
         .angle_PID = {
-            .Kp             = 1,//12, // 0.24, // 0.31, // 0.45
+            .Kp             = 2,//12, // 0.24, // 0.31, // 0.45
             .Ki             = 0.0f,
             .Kd             = 0,//0.02,//0.01,
             .DeadBand       = 0.0f,
@@ -138,7 +138,7 @@ Motor_PID_Para_s roll_PID_para[2] =
             .DeadBand      = 0,
             .Improve       = PID_Trapezoid_Intergral | PID_Integral_Limit,
             .IntegralLimit = 1,
-            .MaxOut        = 3,
+            .MaxOut        = 1,
         },
         .speed_PID = {
             .Kp            = 15,
@@ -215,6 +215,8 @@ static void PID_para_set(Feedback_Source_e feed_type)
     pitch_motor->motor_controller.speed_PID.DeadBand      = pitch_PID_para[feed_type].speed_PID.DeadBand;
     pitch_motor->motor_controller.speed_PID.Improve       = pitch_PID_para[feed_type].speed_PID.Improve;
     pitch_motor->motor_controller.speed_PID.IntegralLimit = pitch_PID_para[feed_type].speed_PID.IntegralLimit;
+    pitch_motor->motor_settings.feedforward_flag =
+        (feed_type == MOTOR_FEED) ? FEEDFORWARD_NONE : CURRENT_FEEDFORWARD;
 
     roll_motor->motor_controller.angle_PID.Kp            = roll_PID_para[MOTOR_FEED].angle_PID.Kp;
     roll_motor->motor_controller.angle_PID.Ki            = roll_PID_para[MOTOR_FEED].angle_PID.Ki;
@@ -389,7 +391,7 @@ void GimbalInit()
     //YAW
     Motor_Init_Config_s yaw_config = {
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id      = 1,
         },
         .controller_param_init_config = {
@@ -421,7 +423,7 @@ void GimbalInit()
 
     Motor_Init_Config_s pitch_motor_config = {//DM4310
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x02,
             .rx_id = 0x12,
         },
@@ -450,9 +452,9 @@ void GimbalInit()
             .close_loop_type       = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag    = MOTOR_DIRECTION_NORMAL,
             .feedback_reverse_flag = FEEDBACK_DIRECTION_NORMAL,
-            .feedforward_flag      = FEEDFORWARD_NONE,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             .mpc_type              = SELF_PID,
-            // .feedforward_flag      = CURRENT_FEEDFORWARD,
+            .feedforward_flag      = CURRENT_FEEDFORWARD,
             // .mpc_type              = MPC_SPEED_PARALLEL,
             .control_range = {
                 .P_max = 12.5,
@@ -465,7 +467,7 @@ void GimbalInit()
 
     Motor_Init_Config_s roll_motor_config = {//DM4340
         .can_init_config = {
-            .can_handle = &hcan1,
+            .can_handle = &hcan2,
             .tx_id = 0x01,
             .rx_id = 0x11,
         },
@@ -547,7 +549,7 @@ void GimbalTask()
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
 
 #ifdef GIMBAL_BOARD
-    pitch_tor_feedforward_ori = 0.8 * tan(0.82 - abs(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]));
+    pitch_tor_feedforward_ori = 1.0f * cosf(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]);
     roll_tor_feedfoeward = UpdateRollTorFeedforward();
     if(gimbal_cmd_recv.control_type == NUC_CONTROL)
     {
@@ -618,7 +620,10 @@ void GimbalTask()
             DJIMotorEnable(yaw_motor);
             DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
             DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
-            DJIMotorSetRef(yaw_motor, YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI);
+            DJIMotorSetRef(yaw_motor,
+                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI +
+                            360.0f * roundf((yaw_motor->measure.total_angle -
+                                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI) / 360.0f));
             
             DMMotorEnable1(pitch_motor);
             DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, MOTOR_FEED);
@@ -664,7 +669,7 @@ void GimbalTask()
     else
     {
         big_yaw_target = big_yaw_motor->measure.total_pos - comm_cmd_data.yaw_diff;
-        big_yaw_kp = 6.0f + (fabsf(comm_cmd_data.yaw_diff) > PI / 3.0f ? PI / 3.0f : fabsf(comm_cmd_data.yaw_diff)) / (PI / 3.0f) * 4.0f;
+        big_yaw_kp = 7.0f + (fabsf(comm_cmd_data.yaw_diff) > PI / 3.0f ? PI / 3.0f : fabsf(comm_cmd_data.yaw_diff)) / (PI / 3.0f) * 3.0f;
     }
 
     base_yaw_vel_feedforward = -speed_measure.real_wz;

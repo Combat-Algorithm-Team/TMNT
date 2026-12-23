@@ -6,6 +6,7 @@
 #include "shoot.h"
 #include "dji_motor.h"
 #include "DMmotor.h"
+#include <math.h>
 #include "rm_referee.h"
 #include "general_def.h"
 #include "SolveTrajectory.h"
@@ -36,13 +37,13 @@ uint8_t Check_Sum_8(uint8_t* Data ,uint8_t Count);
 uint16_t Check_Sum_16(uint8_t* Data ,uint8_t Count);
 void EularAngleToQuaternion(float Y, float P, float R, float *q);
 float GetYawDiff(void);
+static uint8_t GetRollStatus(void);
 // static Publisher_t* NUC_pub;
 extern INS_Instance *INS;
 USART_Init_Config_s NUC_Init_Config;
 uint16_t daemon_reload=1000; //允许的串口离线时间
 vision_send_t Vision_Send = {};
-situation_alpha_t Situation_Alpha = {};
-situation_beta_t Situation_Beta = {};
+referee_send_t Referee_Send = {};
 vision_receive_t Vision_Receive = {};
 navigation_receive_t Navigation_Receive = {};
 
@@ -54,6 +55,7 @@ USB_Init_Config_s USB_conf = {.rx_cbk = USB_Decode};
 extern uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 extern DJIMotorInstance *yaw_motor;
 extern DMMotorInstance *pitch_motor;
+extern DMMotorInstance *roll_motor;
 
 void NUC_offline()   //离线处理
 {																																																					
@@ -124,7 +126,7 @@ void USB_Decode(uint16_t len)
 				NUC_cmd.navi_time_stamp	= Navigation_Receive.time_stamp;
 				NUC_cmd.vx 				= -Navigation_Receive.vy;
 				NUC_cmd.vy 				= Navigation_Receive.vx;
-				NUC_cmd.base_yaw		= Navigation_Receive.base_yaw;
+				NUC_cmd.roll_status		= Navigation_Receive.roll_status;
 				NUC_cmd.scanMode		= Navigation_Receive.scanmode;
 				NUC_cmd.rotateMode		= Navigation_Receive.chassis_status;
 				NUC_cmd.sentry_status	= Navigation_Receive.sentry_status;
@@ -182,13 +184,9 @@ void NUC_init(void)
 	Vision_Send.cmdid 		= 0x01;
 	Vision_Send.end 		= FRAME_END;
 
-	Situation_Alpha.head 	= FRAME_HEADER;
-	Situation_Alpha.cmdid 	= 0x02;
-	Situation_Alpha.end 	= FRAME_END;
-
-	Situation_Beta.head 	= FRAME_HEADER;
-	Situation_Beta.cmdid 	= 0x03;
-	Situation_Beta.end 		= FRAME_END;
+	Referee_Send.head 		= FRAME_HEADER;
+	Referee_Send.cmdid 		= 0x04;
+	Referee_Send.end 		= FRAME_END;
 	Navigation_Receive.scanmode = 1;
 }
 
@@ -200,8 +198,29 @@ void NUC_init(void)
  */
 
 void NUC_Send_Data(){
+	static const uint16_t referee_send_cmdids[] = {
+		ID_game_state,
+		ID_game_result,
+		ID_game_robot_survivors,
+		ID_event_data,
+		ID_Referee_Warning,
+		ID_Dart_Info,
+		ID_game_robot_state,
+		ID_power_heat_data,
+		ID_game_robot_pos,
+		ID_buff_musk,
+		ID_robot_hurt,
+		ID_shoot_data,
+		ID_projectile_allowance,
+		ID_Rfid_Status,
+		ID_Ground_Robot_Position,
+		ID_Sentry_Info,
+		ID_Map_Command,
+	};
+	static uint8_t referee_send_count = 0;
+
 	Vision_Send.DWT_stamp 		= DWT_GetTimeline_ms();
-	Vision_Send.enemy_color = NUC_cmd.scanMode;
+	Vision_Send.mode = NUC_cmd.scanMode;
 	EularAngleToQuaternion(INS->output.INS_angle[2], -INS->output.INS_angle[1], INS->output.INS_angle[0],quat_tran);
 	memcpy(Vision_Send.quat,quat_tran,16);
 	Vision_Send.pitch 			= INS->output.INS_angle[1];
@@ -211,65 +230,84 @@ void NUC_Send_Data(){
 	Vision_Send.Yaw_diff 		= GetYawDiff();
 	Vision_Send.bullet_speed 	= referee_info.ShootData.initial_speed;
 	Vision_Send.load_count		= load_count;
+	Vision_Send.roll_status		= GetRollStatus();
 	Vision_Send.check_sum 		= Check_Sum_16(&Vision_Send.head,sizeof(vision_send_t)-2);
 	
-	Situation_Alpha.DWT_stamp 			= DWT_GetTimeline_ms();
-	Situation_Alpha.game_progress 		= referee_info.GameState.game_progress;
-	Situation_Alpha.stage_remain_time 	= referee_info.GameState.stage_remain_time;
-	Situation_Alpha.event_data 			= referee_info.EventData.event_data;
-	Situation_Alpha.current_hp 			= referee_info.GameRobotStatus.current_HP;
-	Situation_Alpha.maximum_hp 			= referee_info.GameRobotStatus.maximum_HP;
-	Situation_Alpha.armor_id			= referee_info.RobotHurt.armor_id;
-	Situation_Alpha.hp_deduction_reason	= referee_info.RobotHurt.HP_deduction_reason;
-	Situation_Alpha.disengaged_state	= referee_info.SentryInfo.sentry_info_2 & 0x0001;
-	Situation_Alpha.current_state		= (referee_info.SentryInfo.sentry_info_2 >> 12) & 0x0003;
-	Situation_Alpha.ally_power_rune_state =	(referee_info.SentryInfo.sentry_info_2 >> 14) & 0x0001;
-	Situation_Alpha.projectile_allowance_17mm = referee_info.ProjectileAllowance.projectile_allowance_17mm;
-	Situation_Alpha.rfid_status			= referee_info.Rfid_Status.rfid_status;
-	Situation_Alpha.check_sum 			= Check_Sum_16(&Situation_Alpha.head,sizeof(situation_alpha_t)-2);
-
-
-	Situation_Beta.DWT_stamp 				= DWT_GetTimeline_ms();
-	Situation_Beta.init_sentry_position_x 	= referee_info.GameRobotPos.x;
-	Situation_Beta.init_sentry_position_y 	= referee_info.GameRobotPos.y;
-	Situation_Beta.hero_x					= referee_info.GroundRobotPosition.heavyengineer_x;
-	Situation_Beta.hero_y					= referee_info.GroundRobotPosition.heavyengineer_y;
-	Situation_Beta.engineer_x				= referee_info.GroundRobotPosition.reserved_1;
-	Situation_Beta.engineer_y				= referee_info.GroundRobotPosition.reserved_2;
-	Situation_Beta.standard_3_x				= referee_info.GroundRobotPosition.standard_3_x;
-	Situation_Beta.standard_3_y				= referee_info.GroundRobotPosition.standard_3_y;
-	Situation_Beta.standard_4_x				= referee_info.GroundRobotPosition.standard_4_x;
-	Situation_Beta.standard_4_y				= referee_info.GroundRobotPosition.standard_4_y;
-	Situation_Beta.ally_1_robot_HP			= referee_info.GameRobotHP.ally_1_robot_HP;
-	Situation_Beta.ally_2_robot_HP			= referee_info.GameRobotHP.reserved;
-	Situation_Beta.ally_3_robot_HP			= referee_info.GameRobotHP.ally_3_robot_HP;
-	Situation_Beta.ally_4_robot_HP			= referee_info.GameRobotHP.ally_4_robot_HP;
-	Situation_Beta.ally_outpost_HP			= referee_info.GameRobotHP.outpost_R_HP;
-	Situation_Beta.ally_base_HP				= referee_info.GameRobotHP.ally_base_HP;
-	Situation_Beta.check_sum 				= Check_Sum_16(&Situation_Beta.head,sizeof(situation_beta_t)-2);
-
-	// memcpy(NUC_tx_buff,&Vision_Send ,sizeof(Vision_Send));
-	// HAL_UART_Transmit_IT(&huart1,NUC_tx_buff,sizeof(NUC_tx_buff));
-	// DMA_Cmd(DMA_Stream_NUC_TX, ENABLE);
-	switch(NUC_send_count)
+	if (NUC_send_count == 0)
 	{
-		case 0:
-		case 2:
-			memcpy(NUC_tx_buff,&Vision_Send ,sizeof(Vision_Send));
-			break;
-		case 1:
-			memcpy(NUC_tx_buff,&Situation_Alpha ,sizeof(Situation_Alpha));
-			break;
-		case 3:
-			memcpy(NUC_tx_buff,&Situation_Beta ,sizeof(Situation_Beta));
-			break;
-		default:
-			break;
+		memcpy(NUC_tx_buff, &Vision_Send, sizeof(Vision_Send));
 	}
-	// memcpy(NUC_tx_buff,&Vision_Send ,sizeof(Vision_Send));
+	else
+	{
+		Referee_Send.DWT_stamp = DWT_GetTimeline_ms();
+		Referee_Send.referee_cmdid = referee_send_cmdids[referee_send_count];
+		memset(Referee_Send.data, 0, sizeof(Referee_Send.data));
+		memset(Referee_Send.reserve, 0, sizeof(Referee_Send.reserve));
+		switch (Referee_Send.referee_cmdid)
+		{
+			case ID_game_state:
+				memcpy(Referee_Send.data, &referee_info.GameState, LEN_game_state);
+				break;
+			case ID_game_result:
+				memcpy(Referee_Send.data, &referee_info.GameResult, LEN_game_result);
+				break;
+			case ID_game_robot_survivors:
+				memcpy(Referee_Send.data, &referee_info.GameRobotHP, LEN_game_robot_HP);
+				break;
+			case ID_event_data:
+				memcpy(Referee_Send.data, &referee_info.EventData, LEN_event_data);
+				break;
+			case ID_Referee_Warning:
+				memcpy(Referee_Send.data, &referee_info.RefereeWarning, LEN_referee_warning_t);
+				break;
+			case ID_Dart_Info:
+				memcpy(Referee_Send.data, &referee_info.DartInfo, LEN_dart_info_t);
+				break;
+			case ID_game_robot_state:
+				memcpy(Referee_Send.data, &referee_info.GameRobotStatus, LEN_game_robot_state);
+				break;
+			case ID_power_heat_data:
+				memcpy(Referee_Send.data, &referee_info.PowerHeatData, LEN_power_heat_data);
+				break;
+			case ID_game_robot_pos:
+				memcpy(Referee_Send.data, &referee_info.GameRobotPos, LEN_game_robot_pos);
+				break;
+			case ID_buff_musk:
+				memcpy(Referee_Send.data, &referee_info.BuffMusk, LEN_buff_musk);
+				break;
+			case ID_robot_hurt:
+				memcpy(Referee_Send.data, &referee_info.RobotHurt, LEN_robot_hurt);
+				break;
+			case ID_shoot_data:
+				memcpy(Referee_Send.data, &referee_info.ShootData, LEN_shoot_data);
+				break;
+			case ID_projectile_allowance:
+				memcpy(Referee_Send.data, &referee_info.ProjectileAllowance, LEN_projectile_allowance);
+				break;
+			case ID_Rfid_Status:
+				memcpy(Referee_Send.data, &referee_info.Rfid_Status, LEN_rfid_status);
+				break;
+			case ID_Ground_Robot_Position:
+				memcpy(Referee_Send.data, &referee_info.GroundRobotPosition, LEN_ground_robot_position);
+				break;
+			case ID_Sentry_Info:
+				memcpy(Referee_Send.data, &referee_info.SentryInfo, LEN_sentry_info);
+				break;
+			case ID_Map_Command:
+				memcpy(Referee_Send.data, &referee_info.MapCommand, LEN_map_command);
+				break;
+			default:
+				break;
+		}
+		Referee_Send.check_sum = Check_Sum_16(&Referee_Send.head, sizeof(referee_send_t) - 2);
+		memcpy(NUC_tx_buff, &Referee_Send, sizeof(Referee_Send));
+		referee_send_count++;
+		if (referee_send_count >= sizeof(referee_send_cmdids) / sizeof(referee_send_cmdids[0]))
+			referee_send_count = 0;
+	}
 	USBTransmit(NUC_tx_buff, sizeof(NUC_tx_buff));
 	NUC_send_count++;
-	if(NUC_send_count > 3) NUC_send_count = 0;
+	if(NUC_send_count > 1) NUC_send_count = 0;
 }
 
 uint8_t Check_Sum_8(uint8_t* Data ,uint8_t Count)
@@ -286,6 +324,18 @@ uint16_t Check_Sum_16(uint8_t* Data ,uint8_t Count)
 	for(uint8_t i = 0; i < Count; i++)
 		check_sum += Data[i];
 	return check_sum;
+}
+
+static uint8_t GetRollStatus(void)
+{
+    const float tolerance = 0.05236f; // 约 3°，仅用于上行到位判断
+    float pos = roll_motor->measure.total_pos;
+
+    if(fabsf(pos - ROLL_UP) <= tolerance)
+        return 0;
+    if(fabsf(pos - ROLL_DOWN) <= tolerance)
+        return 1;
+    return 2;
 }
 
 float GetYawDiff(void)
