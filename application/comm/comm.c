@@ -171,7 +171,7 @@ void CommSend(void)
     comm_cmd_data.revive_suppression = Navigation_Receive.bump_mode;
     memcpy(comm_cmd_data.referee_cmd, &referee_cmd, REFEREE_CMD_SIZE);
     Append_CRC8_Check_Sum((uint8_t *)&comm_cmd_data, COMM_CMD_SIZE);
-    CommSendDMA(&comm_cmd_data, COMM_CMD_SIZE);
+    CommSendDMA((const uint8_t *)&comm_cmd_data, COMM_CMD_SIZE);
 }
 #endif
 

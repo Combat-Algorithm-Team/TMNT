@@ -287,7 +287,7 @@ Motor_PID_Para_s big_yaw_PID_para[2] =
             .MaxOut        = 30,
         },
         .speed_PID = {
-            .Kp            = 1,
+            .Kp            = 1.1,
             .Ki            = 0,
             .Kd            = 0,
             .DeadBand      = 0,
