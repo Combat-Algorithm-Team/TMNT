@@ -15,9 +15,6 @@
 
 #define COMM_CMD_SIZE       sizeof(comm_cmd_t)
 #define COMM_UPDATA_SIZE    sizeof(comm_upload_t)
-#define REFEREE_UPLOAD_A    sizeof(referee_upload_A_t)
-#define REFEREE_UPLOAD_B    sizeof(referee_upload_B_t)
-#define REFEREE_UPLOAD_C    sizeof(referee_upload_C_t)
 #define REFEREE_CMD_SIZE    sizeof(referee_cmd_t)
 
 typedef void (*CommRxCallback_t)(const uint8_t *buf);
@@ -37,10 +34,11 @@ typedef struct
 typedef struct
 {
     uint8_t head;
-    float vx;                        // 前进方向速度
-    float vy;                        // 横移方向速度
+    float vx;
+    float vy;
+    float wz;
     uint8_t chassis_mode;
-    uint8_t chassis_rotate_speed;
+    int8_t chassis_rotate_speed;
     uint8_t gimbal_mode;
     float yaw_diff;
     uint8_t navi_stamp;
@@ -50,7 +48,6 @@ typedef struct
     uint8_t revive_suppression;
     uint8_t reserve[2];
     float debug_1;
-    float debug_2;
     uint8_t referee_cmd[32];
     uint8_t crc8;
 } comm_cmd_t;
@@ -65,59 +62,24 @@ typedef struct
     uint16_t shooter_referee_heat;
     uint16_t shooter_cooling_limit;
     float cap_voltage;
+    uint8_t HOLE_OK;
+    uint8_t reserve[3];
     float debug_1;
-    float debug_2;
     // uint8_t reserve[8];
-    uint8_t referee_upload[32];
+    uint8_t referee_upload[32]; // 前2字节为小端cmdid，随后为数据段，尾部补零
     uint8_t crc8;
 } comm_upload_t;
 
+// 0x020B上行数据段：去除原协议中的4个float保留字段。
 typedef struct
 {
-    uint8_t cmdid;
-    uint16_t Robot_ID;
-    uint8_t game_progress;
-  	uint16_t stage_remain_time;
-	uint32_t event_data;
-	uint16_t current_hp;
-  	uint16_t maximum_hp;
-  	uint8_t armor_id;
-  	uint8_t hp_deduction_reason;
-  	uint8_t disengaged_state;
-  	uint8_t current_state;
-  	uint8_t ally_power_rune_state; 
-	uint32_t rfid_status;
-    float init_sentry_position_x;
-  	float init_sentry_position_y;
-    uint8_t reserve[1];
-} referee_upload_A_t;
-
-typedef struct
-{
-    uint8_t cmdid;
-    float hero_x;
-  	float hero_y;
-  	float engineer_x;
-  	float engineer_y;
-  	float standard_3_x;
-  	float standard_3_y;
-    uint16_t projectile_allowance_17mm;
-  	uint8_t reserve[5];
-} referee_upload_B_t;
-
-typedef struct
-{
-    uint8_t cmdid;
+    float heavyengineer_x;
+    float heavyengineer_y;
+    float standard_3_x;
+    float standard_3_y;
     float standard_4_x;
-  	float standard_4_y;
-	uint16_t ally_1_robot_HP;
-    uint16_t ally_2_robot_HP;
-    uint16_t ally_3_robot_HP;
-    uint16_t ally_4_robot_HP;
-	uint16_t ally_outpost_HP;
-    uint16_t ally_base_HP;
-    uint8_t reserve[11];
-} referee_upload_C_t;
+    float standard_4_y;
+} referee_upload_ground_position_t;
 
 typedef struct
 {
@@ -125,11 +87,6 @@ typedef struct
     // uint8_t ally_power_rune_active; 
     uint8_t reserve[31];
 }referee_cmd_t;
-
-typedef struct
-{
-	uint32_t sentry_cmd;
-}sentry_cmd_t;
 
 typedef struct
 {

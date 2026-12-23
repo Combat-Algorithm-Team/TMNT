@@ -11,7 +11,6 @@
 // 如果只有1个CAN,还需要把bsp_can.c中所有的hcan2变量改为hcan1(别担心,主要是总线和FIFO的负载均衡,不影响功能)
 
 /* can instance typedef, every module registered to CAN should have this variable */
-/* Keep natural alignment: HAL_CAN_AddTxMessage reads txconf through a word-aligned pointer. */
 typedef struct _
 {
     CAN_HandleTypeDef *can_handle; // can句柄

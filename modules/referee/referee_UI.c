@@ -30,15 +30,15 @@ void UIDelete(referee_id_t *_id, uint8_t Del_Operate, uint8_t Del_Layer)
     uint8_t temp_datalength = Interactive_Data_LEN_Head + UI_Operate_LEN_Del; // 计算交互数据长度
 
     UI_delete_data.FrameHeader.SOF        = REFEREE_SOF;
-    UI_delete_data.FrameHeader.DataLength = temp_datalength;
-    UI_delete_data.FrameHeader.Seq        = UI_Seq;
+    UI_delete_data.FrameHeader.data_length = temp_datalength;
+    UI_delete_data.FrameHeader.seq        = UI_Seq;
     UI_delete_data.FrameHeader.CRC8       = Get_CRC8_Check_Sum((uint8_t *)&UI_delete_data, LEN_CRC8, 0xFF);
 
     UI_delete_data.CmdID = ID_student_interactive;
 
     UI_delete_data.datahead.data_cmd_id = UI_Data_ID_Del;
-    UI_delete_data.datahead.receiver_ID = _id->Cilent_ID;
-    UI_delete_data.datahead.sender_ID   = _id->Robot_ID;
+    UI_delete_data.datahead.receiver_id = _id->Cilent_ID;
+    UI_delete_data.datahead.sender_id   = _id->Robot_ID;
 
     UI_delete_data.Delete_Operate = Del_Operate; // 删除操作
     UI_delete_data.Layer          = Del_Layer;
@@ -355,8 +355,8 @@ void UIGraphRefresh(referee_id_t *_id, int cnt, ...)
     va_start(ap, cnt); // 初始化 va_list 变量为一个参数列表
 
     UI_GraphReFresh_data.FrameHeader.SOF        = REFEREE_SOF;
-    UI_GraphReFresh_data.FrameHeader.DataLength = Interactive_Data_LEN_Head + cnt * UI_Operate_LEN_PerDraw;
-    UI_GraphReFresh_data.FrameHeader.Seq        = UI_Seq;
+    UI_GraphReFresh_data.FrameHeader.data_length = Interactive_Data_LEN_Head + cnt * UI_Operate_LEN_PerDraw;
+    UI_GraphReFresh_data.FrameHeader.seq        = UI_Seq;
     UI_GraphReFresh_data.FrameHeader.CRC8       = Get_CRC8_Check_Sum((uint8_t *)&UI_GraphReFresh_data, LEN_CRC8, 0xFF);
 
     UI_GraphReFresh_data.CmdID = ID_student_interactive;
@@ -376,8 +376,8 @@ void UIGraphRefresh(referee_id_t *_id, int cnt, ...)
             break;
     }
 
-    UI_GraphReFresh_data.datahead.receiver_ID = _id->Cilent_ID;
-    UI_GraphReFresh_data.datahead.sender_ID   = _id->Robot_ID;
+    UI_GraphReFresh_data.datahead.receiver_id = _id->Cilent_ID;
+    UI_GraphReFresh_data.datahead.sender_id   = _id->Robot_ID;
     memcpy(buffer, (uint8_t *)&UI_GraphReFresh_data, LEN_HEADER + LEN_CMDID + Interactive_Data_LEN_Head); // 将帧头、命令码、交互数据帧头三部分复制到缓存中
 
     for (uint8_t i = 0; i < cnt; i++) // 发送交互数据的数据帧，并计算CRC16校验值
@@ -399,16 +399,16 @@ void UICharRefresh(referee_id_t *_id, String_Data_t string_Data)
     uint8_t temp_datalength = Interactive_Data_LEN_Head + UI_Operate_LEN_DrawChar; // 计算交互数据长度
 
     UI_CharReFresh_data.FrameHeader.SOF        = REFEREE_SOF;
-    UI_CharReFresh_data.FrameHeader.DataLength = temp_datalength;
-    UI_CharReFresh_data.FrameHeader.Seq        = UI_Seq;
+    UI_CharReFresh_data.FrameHeader.data_length = temp_datalength;
+    UI_CharReFresh_data.FrameHeader.seq        = UI_Seq;
     UI_CharReFresh_data.FrameHeader.CRC8       = Get_CRC8_Check_Sum((uint8_t *)&UI_CharReFresh_data, LEN_CRC8, 0xFF);
 
     UI_CharReFresh_data.CmdID = ID_student_interactive;
 
     UI_CharReFresh_data.datahead.data_cmd_id = UI_Data_ID_DrawChar;
 
-    UI_CharReFresh_data.datahead.receiver_ID = _id->Cilent_ID;
-    UI_CharReFresh_data.datahead.sender_ID   = _id->Robot_ID;
+    UI_CharReFresh_data.datahead.receiver_id = _id->Cilent_ID;
+    UI_CharReFresh_data.datahead.sender_id   = _id->Robot_ID;
 
     UI_CharReFresh_data.String_Data = string_Data;
 

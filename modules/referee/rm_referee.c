@@ -76,7 +76,7 @@ static void JudgeReadData(uint8_t *buff)
                         memcpy(&referee_info.RefereeWarning, (buff + DATA_Offset), LEN_referee_warning_t);
                         break;
                     case ID_Dart_Info:  //0x0105
-                        memcpy(&referee_info.RefereeWarning, (buff + DATA_Offset), LEN_dart_info_t);
+                        memcpy(&referee_info.DartInfo, (buff + DATA_Offset), LEN_dart_info_t);
                         break;
                     case ID_game_robot_state: // 0x0201
                         memcpy(&referee_info.GameRobotStatus, (buff + DATA_Offset), LEN_game_robot_state);
@@ -129,7 +129,7 @@ static void JudgeReadData(uint8_t *buff)
                     case ID_Map_Data: // 0x0307
                         memcpy(&referee_info.MapData, (buff + DATA_Offset), LEN_map_data);
                         break;
-                    case ID_Custom_Info: // 0x0309
+                    case ID_Custom_Info: // 0x0308
                         memcpy(&referee_info.CustomInfo, (buff + DATA_Offset), LEN_custom_info);
                         break;
                 }
@@ -138,8 +138,8 @@ static void JudgeReadData(uint8_t *buff)
             }
         }
         // 首地址加帧长度,指向CRC16下一字节,用来判断是否为0xA5,从而判断一个数据包是否有多帧数据
-        if (*(buff + sizeof(xFrameHeader) + LEN_CMDID + referee_info.FrameHeader.DataLength + LEN_TAIL) == 0xA5) { // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包解析完毕
-            JudgeReadData(buff + sizeof(xFrameHeader) + LEN_CMDID + referee_info.FrameHeader.DataLength + LEN_TAIL);
+        if (*(buff + sizeof(xFrameHeader) + LEN_CMDID + referee_info.FrameHeader.data_length + LEN_TAIL) == 0xA5) { // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包解析完毕
+            JudgeReadData(buff + sizeof(xFrameHeader) + LEN_CMDID + referee_info.FrameHeader.data_length + LEN_TAIL);
         }
     }
 }

@@ -60,20 +60,19 @@ void ShootInit()
             .motor_reverse_flag = MOTOR_DIRECTION_REVERSE,
         },
         .motor_type = M3508};
-    friction_config.can_init_config.tx_id                               = 1; // 左摩擦轮,改txid和方向就行
-    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_NORMAL;
-
+    friction_config.can_init_config.tx_id                               = 4; // 左摩擦轮,改txid和方向就行
+    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_REVERSE;
     friction_l                                                          = DJIMotorInit(&friction_config);
 
     friction_config.can_init_config.tx_id                               = 3; // 右摩擦轮,改txid和方向就行
-    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_REVERSE;
+    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_NORMAL;
     friction_r                                                          = DJIMotorInit(&friction_config);
 
     // 拨盘电机
     Motor_Init_Config_s loader_config = 
     {
         .can_init_config = {
-            .can_handle = &hcan2,
+            .can_handle = &hcan1,
             .tx_id      = 2,
         },
         .controller_param_init_config = {
@@ -241,7 +240,7 @@ loader_mode_e last_load_mode = LOAD_STOP;
 loader_state_e loader_state = LOAD_UNINIT;
 float loader_initial_offset = 0;
 float loader_pitch_offset = 0;
-float loader_offset = 1700;
+float loader_offset = 0;
 int32_t load_count = 0;
 float cool_down_time = 0;
 float load_time_ms = 0;
@@ -251,7 +250,7 @@ static void BulletSpeedStabilizer()
     static float last_bullet_speed = 0.0f;
     static float current_target_fric_speed = 37000.0f;
 
-    float bullet_speed = referee_info.ShootData.bullet_speed;
+    float bullet_speed = referee_info.ShootData.initial_speed;
 
 
     target_fric_speed = current_target_fric_speed;
