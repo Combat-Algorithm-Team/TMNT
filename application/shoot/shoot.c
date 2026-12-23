@@ -61,11 +61,11 @@ void ShootInit()
         },
         .motor_type = M3508};
     friction_config.can_init_config.tx_id                               = 4; // 左摩擦轮,改txid和方向就行
-    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_REVERSE;
+    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_NORMAL;
     friction_l                                                          = DJIMotorInit(&friction_config);
 
     friction_config.can_init_config.tx_id                               = 3; // 右摩擦轮,改txid和方向就行
-    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_NORMAL;
+    friction_config.controller_setting_init_config.motor_reverse_flag   = MOTOR_DIRECTION_REVERSE;
     friction_r                                                          = DJIMotorInit(&friction_config);
 
     // 拨盘电机

@@ -18,8 +18,8 @@
 
 /* 开发板类型定义，烧录时注意不要弄错对应功能；修改定义后需要重新编译；只能存在一个定义 */
 // #define ONE_BOARD // 单板控制整车
-// #define CHASSIS_BOARD // 底盘板
-#define GIMBAL_BOARD  // 云台板
+#define CHASSIS_BOARD // 底盘板
+// #define GIMBAL_BOARD  // 云台板
 
 //#define VISION_USE_VCP // 使用虚拟串口发送视觉数据
 // #define VISION_USE_UART // 使用串口发送视觉数据
@@ -35,24 +35,24 @@
 #define PITCH_POS_UP_LIMIT_ECD    4900 // 云台俯仰上限位的编码器值，机械改动后需重新标定
 #define PITCH_POS_DOWN_LIMIT_ECD  3750 // 云台俯仰下限位的编码器值，机械改动后需重新标定
 
-#define PITCH_HORIZON_POS           -1.961f  // 云台水平时电机反馈位置
-#define PITCH_UP_POS                -1.312f  // 云台上限位时电机反馈位置（较机械限位略保守）
-#define PITCH_DOWN_POS              -2.532f  // 云台下限位时电机反馈位置（较机械限位略保守）
-#define YAW_BIG_YAW_ALIGN_ECD       4780    // 大小 Yaw 对齐时小 Yaw 编码器值
-#define YAW_LEFT_LIMIT_ECD          6200    //小Yaw左限位时电机反馈位置
-#define YAW_RIGHT_LIMIT_ECD         4000    //小Yaw右限位时电机反馈位置
+#define PITCH_HORIZON_POS           -0.500f  // 云台水平时电机反馈位置
+#define PITCH_UP_POS                -0.065f  // 云台上限位时电机反馈位置（较机械限位略保守）
+#define PITCH_DOWN_POS              -1.031f  // 云台下限位时电机反馈位置（较机械限位略保守）
+#define YAW_BIG_YAW_ALIGN_ECD       6563    // 大小 Yaw 对齐时小 Yaw 编码器值
+#define YAW_LEFT_LIMIT_ECD          7700    //小Yaw左限位时电机反馈位置
+#define YAW_RIGHT_LIMIT_ECD         5600    //小Yaw右限位时电机反馈位置
 #define BIG_YAW_CHASSIS_ALIGN_POS   0.382f //大Yaw与底盘对齐时电机反馈位置
 #define LOADER_ANGLE_PER_BULLET     4050.0f   // 拨出一发弹丸时拨盘转动角度（36 * 90）
 #define SEARCH_RANGE                100.0f  //小yaw搜索范围（注意不要超出机械限位）
 #define SEARCH_YAW_SPEED            0.15f
 #define SEARCH_PITCH_SPEED          0.0010f
 
-#define ROLL_UP_LIMIT               1.589f
-#define ROLL_UP                     1.208f
-#define ROLL_OK_THRESHOLD_RAD       0.5f
-#define ROLL_DOWN                   -0.200f
-#define ROLL_DOEN_LIMIT             -0.316f
-#define ROLL_PRE                    0.200f
+#define ROLL_UP_LIMIT               1.880f
+#define ROLL_UP                     1.453f
+#define ROLL_OK_THRESHOLD_RAD       0.800f
+#define ROLL_DOWN                   0.100f
+#define ROLL_DOEN_LIMIT             -0.016f
+#define ROLL_PRE                    0.500f
 
 #define STEERING_RF_ECD             6609
 #define STEERING_LB_ECD             47

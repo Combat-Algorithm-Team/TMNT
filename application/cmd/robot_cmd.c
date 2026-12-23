@@ -703,6 +703,17 @@ static void RemoteControlSet()
             default:
                 break;
         }
+         // 视觉和导航调试模式下，SC上档允许搜索
+        if ((WFLY_data[TEMP].state_SA == SWITCH_UP ||
+             WFLY_data[TEMP].state_SA == SWITCH_DOWN) &&
+            WFLY_data[TEMP].state_SC == SWITCH_UP &&
+            NUC_cmd.shoot == 0 &&
+            gimbal_fetch_data.gimbal_online)
+        {
+            gimbal_cmd_send.control_type = NUC_NORMAL;
+            gimbal_cmd_send.gimbal_mode = GIMBAL_SEARCH_MODE;
+            Search();
+        }
     }
     // 比赛和导航调试接受导航指令，手动过洞仍由 SB 控制。
     if(chassis_cmd_send.control_type == NUC_CONTROL)
