@@ -35,12 +35,21 @@ float pitch_vel_feedforward = 0;
 float yaw_vel_feedforward = 0;
 float yaw_tor_feedforward = 0;
 float roll_tor_feedfoeward = 0;
-volatile static float yaw_tor_k = 20.0f;
 extern  NUC_cmd_t NUC_cmd;
 extern chassis_speed_measure_t speed_measure;
 
 #ifdef GIMBAL_BOARD
+#include "yaw_aim.h"
 
+extern uint64_t last_time_stamp; // robot_cmd.c 已采纳的视觉帧时间戳
+volatile float g_yaw_aim_k_angle_nm_rad = YAW_AIM_K_ANGLE_DEFAULT;
+volatile float g_yaw_aim_k_rate_nms_rad = YAW_AIM_K_RATE_DEFAULT;
+volatile float g_yaw_aim_current_to_accel_gain = YAW_AIM_CURRENT_TO_ACCEL_DEFAULT;
+volatile uint8_t g_yaw_aim_ff_enable = 1u;
+volatile uint32_t g_yaw_aim_mode;
+volatile YawAimOutput g_yaw_aim_out;
+volatile int16_t g_yaw_aim_real_current; // 电机反馈计数，非安培
+static YawAimRef small_yaw_ref;
 
 Motor_PID_Para_s yaw_PID_para[2] =
 {
@@ -245,6 +254,105 @@ static float UpdateRollTorFeedforward()
 {
     // up 为重力矩零位，向下偏转 90° 时前馈为 +3 N·m。
     return 2.0f * sinf(ROLL_UP - roll_motor->measure.total_pos);
+}
+
+// 沿用原 CMD 的接管判据和角度。USB 先到下一帧时，不把新前馈拼到旧角度上。
+static YawAimRef ReadSmallYawCommand(void)
+{
+    static uint64_t last_stamp;
+    static uint32_t vision_ms, cmd_ms;
+    static uint8_t seen;
+    const uint32_t now = HAL_GetTick();
+    const uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    if (SubGetMessage(gimbal_sub, &gimbal_cmd_recv)) cmd_ms = now;
+    YawAimRef ref = {.angle_deg = gimbal_cmd_recv.yaw, .stamp_ms = cmd_ms};
+    if (NUC_cmd.time_stamp != last_stamp) {
+        last_stamp = NUC_cmd.time_stamp;
+        vision_ms = now;
+        seen = 1;
+    }
+    if (now - vision_ms > 100u) seen = 0;
+    if (gimbal_cmd_recv.gimbal_mode == GIMBAL_GYRO_MODE &&
+        gimbal_cmd_recv.control_type == NUC_CONTROL) {
+        ref.source = YAW_VISION;
+        if (!seen || !NUC_cmd.shoot) {
+            ref.stale = 1;
+        } else if (NUC_cmd.time_stamp != last_time_stamp) {
+            // 最多沿用上一组完整参考 5 ms，不刷新它的时间戳。
+            if (small_yaw_ref.source == YAW_VISION) ref = small_yaw_ref;
+            else ref.stale = 1;
+        } else {
+            ref.rate_rad_s = -NUC_cmd.yaw_vel;
+            ref.accel_rad_s2 = NUC_cmd.yaw_acc;
+        }
+    }
+    __set_PRIMASK(mask);
+    return ref;
+}
+
+static void PublishSmallYaw(YawAimRef ref)
+{
+    const uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    small_yaw_ref = ref;
+    // 非自瞄时仍由云台任务给原 PID 设置角度。退出自瞄的首帧由电机任务交接。
+    if (ref.source == YAW_LEGACY && yaw_motor->motor_settings.outer_loop_type == ANGLE_LOOP &&
+        yaw_motor->stop_flag == MOTOR_ENABLED)
+        DJIMotorSetRef(yaw_motor, ref.angle_deg);
+    __set_PRIMASK(mask);
+}
+
+// 同一电机任务切换外环和设定值，避免把电流指令当作角度交给串级 PID。
+void SmallYawMotorTick(void)
+{
+    static YawAimState state;
+    static uint32_t last_cycles;
+    const uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    const YawAimRef ref = small_yaw_ref;
+    if (ref.source != YAW_VISION || yaw_motor->stop_flag == MOTOR_STOP) {
+        if (yaw_motor->motor_settings.outer_loop_type == OPEN_LOOP) {
+            DJIMotorSetRef(yaw_motor, ref.angle_deg);
+            DJIMotorOuterLoop(yaw_motor, ANGLE_LOOP);
+            yaw_motor->motor_settings.mpc_type = MPC_SPEED_PARALLEL;
+            yaw_motor->motor_settings.feedforward_flag = CURRENT_FEEDFORWARD;
+            state = (YawAimState){0};
+            g_yaw_aim_out = (YawAimOutput){0};
+            g_yaw_aim_mode = YAW_LEGACY;
+            g_yaw_aim_real_current = 0;
+        }
+        __set_PRIMASK(mask);
+        return;
+    }
+    const float yaw = gimbal_IMU_data->output.INS_angle_deg[INS_YAW_ADDRESS_OFFSET];
+    const float rate = gimbal_IMU_data->INS_data.INS_gyro[INS_YAW_ADDRESS_OFFSET];
+    const uint32_t imu_stamp = gimbal_IMU_data->BMI088->bias_dwt_cnt;
+    const uint8_t dlc = yaw_motor->motor_can_instance->rx_len;
+    const float feedback_ms = yaw_motor->last_feedback_ms;
+    g_yaw_aim_real_current = yaw_motor->measure.real_current;
+    const uint32_t cycles = DWT->CYCCNT;
+    __set_PRIMASK(mask);
+    const float dt = state.source == YAW_VISION ?
+        (float)(cycles - last_cycles) / SystemCoreClock : 0.001f;
+    last_cycles = cycles;
+    const YawAimGains gains = {
+        .k_angle_nm_rad = g_yaw_aim_k_angle_nm_rad,
+        .k_rate_nms_rad = g_yaw_aim_k_rate_nms_rad,
+        .current_to_accel_gain = g_yaw_aim_current_to_accel_gain,
+        .ff_enable = g_yaw_aim_ff_enable,
+    };
+    const int healthy = dlc == 8 && cycles - imu_stamp <= SystemCoreClock / 200u &&
+        feedback_ms > 0.0f && DWT_GetTimeline_ms() - feedback_ms <= SEARCH_MOTOR_OFFLINE_TIMEOUT_MS;
+    const YawAimOutput out = YawAimStep(&state, ref, gains, yaw, rate, dt, HAL_GetTick(), healthy);
+    // 小 Yaw 自瞄直接输出受限电流，不叠加旧并联速度环和旧前馈。
+    DJIMotorOuterLoop(yaw_motor, OPEN_LOOP);
+    yaw_motor->motor_settings.mpc_type = SELF_PID;
+    yaw_motor->motor_settings.feedforward_flag = FEEDFORWARD_NONE;
+    yaw_motor->motor_controller.angle_PID.Err = (out.flags & YAW_INVALID) ? NAN : out.error_deg;
+    DJIMotorSetRef(yaw_motor, out.command);
+    g_yaw_aim_out = out;
+    g_yaw_aim_mode = YAW_VISION;
 }
 
 #endif
@@ -546,9 +654,8 @@ void GimbalTask()
 
     // 获取云台控制数据
     // 后续增加未收到数据的处理
-    SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
-
 #ifdef GIMBAL_BOARD
+    YawAimRef yaw_ref = ReadSmallYawCommand();
     pitch_tor_feedforward_ori = 1.0f * cosf(gimbal_IMU_data->output.INS_angle[INS_PITCH_ADDRESS_OFFSET]);
     roll_tor_feedfoeward = UpdateRollTorFeedforward();
     if(gimbal_cmd_recv.control_type == NUC_CONTROL)
@@ -556,9 +663,6 @@ void GimbalTask()
         pitch_vel_feedforward   = NUC_cmd.pitch_vel;
         pitch_tor_feedforward   = pitch_tor_feedforward_ori;
         pitch_motor->motor_controller.mpc_speed_PID.MaxOut = 0;
-        yaw_vel_feedforward     = -NUC_cmd.yaw_vel;
-        yaw_tor_feedforward     = yaw_tor_k * NUC_cmd.yaw_acc;
-        yaw_motor->motor_controller.mpc_speed_PID.MaxOut = 5000;
     }
     else
     {
@@ -595,7 +699,6 @@ void GimbalTask()
             DJIMotorEnable(yaw_motor);
             DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
             DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
-            DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处理好多圈和单圈
 
             DMMotorEnable1(pitch_motor);
             DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
@@ -620,10 +723,9 @@ void GimbalTask()
             DJIMotorEnable(yaw_motor);
             DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
             DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
-            DJIMotorSetRef(yaw_motor,
-                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI +
-                            360.0f * roundf((yaw_motor->measure.total_angle -
-                                            YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI) / 360.0f));
+            yaw_ref.angle_deg = YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI +
+                                360.0f * roundf((yaw_motor->measure.total_angle -
+                                                YAW_BIG_YAW_ALIGN_ECD * ECD_ANGLE_COEF_DJI) / 360.0f);
             
             DMMotorEnable1(pitch_motor);
             DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, MOTOR_FEED);
@@ -644,6 +746,7 @@ void GimbalTask()
         default:
             break;
     }
+    PublishSmallYaw(yaw_ref);
     last_NUC_detect = NUC_cmd.shoot;
     if(yaw_motor->dt < 0.1) gimbal_feedback_data.gimbal_online = 1;
     else gimbal_feedback_data.gimbal_online = 0;
@@ -654,6 +757,7 @@ void GimbalTask()
 #endif
 
 #ifdef CHASSIS_BOARD
+    SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
     UpdateHoleOk(gimbal_cmd_recv.gimbal_mode, big_yaw_motor);
 
     if(last_gimbal_mode != GIMBAL_SEARCH_MODE && gimbal_cmd_recv.gimbal_mode == GIMBAL_SEARCH_MODE)

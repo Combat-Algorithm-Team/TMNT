@@ -86,7 +86,6 @@ uint8_t auto_rune; // 自瞄打符标志位
 // float rec_yaw, rec_pitch;
 uint8_t i=0;
 uint8_t SuperCap_flag_from_user = 0; // 超电标志位
-extern DaemonInstance *rc_daemon_instance;
 extern DJIMotorInstance *yaw_motor;
 
 static float yaw_l_limit, yaw_r_limit;
@@ -722,11 +721,6 @@ static void RemoteControlSet()
         holeState = HOLE_NORMAL;
     if(gyro2HoleFlag > 0) gyro2HoleFlag --;
     if(hole2GyroFlag > 0) hole2GyroFlag --;
-    rc_daemon_instance->temp_count--;
-    if(rc_daemon_instance->temp_count<=0)
-    {
-        RCLostCallback(NULL);
-    }
     // 云台软件限位
     PitchAngleLimit(); // PITCH限位
     // 云台参数
@@ -770,8 +764,8 @@ void RobotCMDTask()
     DeterminRobotID();
 #ifdef GIMBAL_BOARD
     GetSearchRange();
-    // 根据遥控器SA判断是否急停
-    if (WFLY_data[TEMP].state_SF == SWITCH_DOWN) {
+    // 遥控超时只由 DaemonTask 计时；离线或 SF 下档均急停。
+    if (!RemoteControlIsOnline() || WFLY_data[TEMP].state_SF == SWITCH_DOWN) {
         EmergencyHandler(); // 调试/疯车时急停
     } else {
         RemoteControlSet();

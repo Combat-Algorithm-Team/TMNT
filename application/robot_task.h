@@ -20,6 +20,9 @@
 
 #include "robot_cmd.h"
 #include "gimbal.h"
+#ifdef GIMBAL_BOARD
+#include "yaw_aim.h"
+#endif
 #include "chassis.h"
 #include "shoot.h"
 #include "motor_task.h"
@@ -89,6 +92,9 @@ __attribute__((noreturn)) void _ShootTask(void *argument)
 __attribute__((noreturn)) void motorControlTask(void *argument)
 {
     for (;;) {
+#ifdef GIMBAL_BOARD
+        SmallYawMotorTick();
+#endif
         MotorControlTask();
         osDelay(1);
     }

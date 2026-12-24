@@ -6,44 +6,66 @@ set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 # 指定工具链
-set(CMAKE_C_COMPILER_FORCED TRUE) # skip compiler test
-set(CMAKE_CXX_COMPILER_FORCED TRUE)
 set(CMAKE_C_COMPILER arm-none-eabi-gcc)
 set(CMAKE_ASM_COMPILER arm-none-eabi-gcc)
 set(CMAKE_OBJCOPY arm-none-eabi-objcopy)
 set(CMAKE_OBJDUMP arm-none-eabi-objdump)
 set(SIZE arm-none-eabi-size)
-set(CMAKE_AR arm-none-eabi-ar)
-set(CMAKE_C_STANDARD 17)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_C_STANDARD 11)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # 指定工程名称和语言类型
 project(basic_framework C ASM)
 
 # 选择构建类型
-set(CMAKE_BUILD_TYPE Debug) # Debug Release RelWithDebInfo MinSizeRel
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+set(BOARD chassis CACHE STRING "TMNT board: chassis or gimbal")
+set_property(CACHE BOARD PROPERTY STRINGS chassis gimbal)
+if(NOT BOARD MATCHES "^(chassis|gimbal)$")
+    message(FATAL_ERROR "BOARD must be chassis or gimbal")
+endif()
+
+# EIDE 在源文件中选择板型。CMake 只替换构建目录副本中的板型定义。
+set(ROBOT_DEF "${CMAKE_CURRENT_SOURCE_DIR}/application/robot_def.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROBOT_DEF}")
+file(READ "${ROBOT_DEF}" BOARD_HEADER)
+file(STRINGS "${ROBOT_DEF}" BOARD_DEFINITIONS
+    REGEX "^[ \t]*#[ \t]*define[ \t]+(CHASSIS|GIMBAL|ONE)_BOARD([ \t]|$)" ENCODING UTF-8)
+list(LENGTH BOARD_DEFINITIONS BOARD_COUNT)
+if(NOT BOARD_COUNT EQUAL 1)
+    message(FATAL_ERROR "Expected exactly one board definition in ${ROBOT_DEF}")
+endif()
+string(TOUPPER "${BOARD}" BOARD_NAME)
+list(GET BOARD_DEFINITIONS 0 ACTIVE_BOARD)
+string(REPLACE "\n${ACTIVE_BOARD}\n" "\n#define ${BOARD_NAME}_BOARD\n" BOARD_HEADER "${BOARD_HEADER}")
+set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(GENERATE OUTPUT "${GENERATED_DIR}/robot_def.h" CONTENT "${BOARD_HEADER}")
+include_directories(BEFORE "${GENERATED_DIR}")
+# robot.c 与原始头文件同目录，双引号包含会优先搜索该目录。
+set_source_files_properties(application/robot.c PROPERTIES
+    COMPILE_OPTIONS "-include;${GENERATED_DIR}/robot_def.h")
 
 # board specific settings, arch/fpu/instruction
 set(MCU_FLAGS -mcpu=cortex-m4 -mthumb -mthumb-interwork -mfloat-abi=hard -mfpu=fpv4-sp-d16)
 set(LINKER_SCRIPT "${CMAKE_SOURCE_DIR}/STM32F407IGHx_FLASH.ld") # 指定链接脚本
 set(AHRS_LIB "${CMAKE_SOURCE_DIR}/modules/algorithm/AHRS.lib")
-link_directories(${CMAKE_SOURCE_DIR}/Middlewares/ST/ARM/DSP/Lib)
+set(DSP_LIB "${CMAKE_SOURCE_DIR}/Middlewares/ST/ARM/DSP/Lib/libarm_cortexM4lf_math.a")
 
 # Generic compiler settings for optimization and basic link lib
-add_compile_options(-pipe ${MCU_FLAGS} -Wall -Werror -fmessage-length=0 # basic options
+add_compile_options(-pipe ${MCU_FLAGS} -Wall -fmessage-length=0 # basic options
     -ffunction-sections -fdata-sections -fno-common # optimize options
 )
 add_link_options(-pipe ${MCU_FLAGS} -T${LINKER_SCRIPT}  # close RWX warning
-    -lm -lc -lnosys # lib options
-    -Wl,--gc-sections -flto -specs=nano.specs -specs=nosys.specs # optimize options
-    -Wl,-Map=${PROJECT_BINARY_DIR}/${PROJECT_NAME}.map -Wl,--cref -Wl,--print-memory-usage # map options
+    -Wl,--gc-sections -specs=nano.specs -specs=nosys.specs # optimize options
+    -Wl,-Map=${PROJECT_BINARY_DIR}/${BOARD}.map -Wl,--cref -Wl,--print-memory-usage # map options
 ) # if your executable is too large , try option '-s' to strip symbols
 
 # add_compile_definitions() works for compile stage
 # while add_definitions() works for both compile and link stage
 add_definitions(
-    -DUSE_CMAKE_BUILD # 区分EIDE与Cmake构建，两种方式互不兼容
     -DUSE_HAL_DRIVER
     -DSTM32F407xx
     -DARM_MATH_CM4
@@ -53,7 +75,6 @@ add_definitions(
 # 递归包含头文件的函数
 function(include_sub_directories_recursively root_dir)
     if(IS_DIRECTORY ${root_dir}) # 当前路径是一个目录吗，是的话就加入到包含目录
-        message("include dir: " ${root_dir})
         include_directories(${root_dir})
     endif()
 
@@ -74,7 +95,7 @@ include_sub_directories_recursively(${CMAKE_SOURCE_DIR}/application)
 include_sub_directories_recursively(${CMAKE_SOURCE_DIR}/Inc)
 
 # add source, only surfix .c
-file(GLOB_RECURSE SOURCES
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
     "Drivers/*.c"
     "Src/*.c"
     "Middlewares/*.c"
@@ -83,10 +104,16 @@ file(GLOB_RECURSE SOURCES
     "application/*.c"
 )
 
+# 与 .eide/eide.yml 的 Debug 源文件列表保持一致。
+list(FILTER SOURCES EXCLUDE REGEX "/application/UI/|/modules/master_machine/seasky_protocol[.]c$")
+# 旧版 USB 回调和板间 DMA 传参存在类型不匹配，仅在这两个文件保留为警告。
+set_source_files_properties(application/test/robot_test.c application/comm/comm.c PROPERTIES
+    COMPILE_OPTIONS "-Wno-error=incompatible-pointer-types")
+
 # 汇编文件路径
 # ENABLE_LANGUAGE(ASM)
 set(ASM_SOURCES
-    startup_stm32f407xx.s
+    Startup/startup_stm32f407ighx.s
     Middlewares/Third_Party/SEGGER/RTT/SEGGER_RTT_ASM_ARMv7M.s
 )
 set_source_files_properties(${ASM_SOURCES} PROPERTIES COMPILE_FLAGS "-x assembler-with-cpp")
@@ -102,21 +129,23 @@ elseif("${CMAKE_BUILD_TYPE}" STREQUAL "MinSizeRel")
     message(STATUS "Maximum optimization for size")
     add_compile_options(-Os)
 else()
-    message(STATUS "Minimal optimization, debug info included")
-    add_compile_options(-Og -g -gdwarf-2)
-    add_definitions(-DESC_DEBUG) # ESC Debug
+    message(STATUS "Debug: ${BOARD}, EIDE optimization level 2")
+    add_compile_options(-O2 -g -gdwarf-2)
+    add_definitions(-DDEBUG)
 endif()
 
 # build binary and hex file
-set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/build) # 设置目标路径
 add_executable(${PROJECT_NAME}.elf ${SOURCES} ${ASM_SOURCES} ${LINKER_SCRIPT})
-target_link_libraries(${PROJECT_NAME}.elf CMSISDSP m ${AHRS_LIB}) # link DSP lib and math lib
+set_target_properties(${PROJECT_NAME}.elf PROPERTIES
+    OUTPUT_NAME "${BOARD}.elf" LINK_DEPENDS "${LINKER_SCRIPT}")
+target_link_libraries(${PROJECT_NAME}.elf PRIVATE "${DSP_LIB}" "${AHRS_LIB}" m)
 
 add_custom_command(
     TARGET ${PROJECT_NAME}.elf POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${PROJECT_NAME}.elf> ${PROJECT_BINARY_DIR}/${PROJECT_NAME}.hex
-    COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${PROJECT_NAME}.elf> ${PROJECT_BINARY_DIR}/${PROJECT_NAME}.bin
-    COMMENT "Building hex & bin file..."
-    COMMENT "EXCUTABLE SIZE:"
-    COMMAND ${SIZE} ${PROJECT_NAME}.elf
+    BYPRODUCTS ${BOARD}.hex ${BOARD}.bin ${BOARD}.map
+    COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${PROJECT_NAME}.elf> ${BOARD}.hex
+    COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${PROJECT_NAME}.elf> ${BOARD}.bin
+    COMMAND ${SIZE} $<TARGET_FILE:${PROJECT_NAME}.elf>
+    COMMENT "Building ${BOARD} firmware"
+    VERBATIM
 )

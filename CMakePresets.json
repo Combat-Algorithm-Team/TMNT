@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "board",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "BOARD": "${presetName}", "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    { "name": "chassis", "inherits": "board" },
+    { "name": "gimbal", "inherits": "board" }
+  ],
+  "buildPresets": [
+    { "name": "chassis", "configurePreset": "chassis" },
+    { "name": "gimbal", "configurePreset": "gimbal" }
+  ]
+}

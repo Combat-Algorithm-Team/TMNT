@@ -155,9 +155,10 @@ static uint8_t sbus_to_rc(const uint8_t *sbus_buf)
  */
 static void RemoteControlRxCallback()
 {
-    DaemonReload(rc_daemon_instance);         // 先喂狗
-    if(sbus_to_rc(rc_usart_instance->recv_buff)) // 进行协议解析
+    if (sbus_to_rc(rc_usart_instance->recv_buff)) {
         WFLY_mapping();
+        DaemonReload(rc_daemon_instance); // 帧头错误时不延续上一条遥控指令
+    }
 }
 
 /**
