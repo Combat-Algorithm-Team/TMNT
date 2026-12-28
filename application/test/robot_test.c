@@ -178,6 +178,7 @@ void NUC_init(void)
 {
 	// HAL_UART_Receive_IT(&huart1,NUC_rx_buff,NUC_RX_BUFF_SIZE);
 	NUC_cmd.delay = 200;
+	NUC_cmd.scanMode = 1; // 首帧有效导航指令到达前默认请求自瞄，之后以导航为准。
 	USB_rx_buff = USBInit(USB_conf);
 
 	Vision_Send.head 		= FRAME_HEADER;
