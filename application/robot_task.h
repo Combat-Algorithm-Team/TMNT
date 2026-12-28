@@ -22,6 +22,7 @@
 #include "gimbal.h"
 #ifdef GIMBAL_BOARD
 #include "yaw_aim.h"
+#include "pitch_aim.h"
 #endif
 #include "chassis.h"
 #include "shoot.h"
@@ -94,6 +95,7 @@ __attribute__((noreturn)) void motorControlTask(void *argument)
     for (;;) {
 #ifdef GIMBAL_BOARD
         SmallYawMotorTick();
+        PitchMotorTick();
 #endif
         MotorControlTask();
         osDelay(1);
